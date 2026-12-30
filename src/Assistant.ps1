@@ -94,11 +94,14 @@ try{
  if($Action -eq 'Upgrade'){
    if(!(Test-Path "$root\Key\paired")){throw 'Pair first'}
    Write-Host 'Update the restricted helper to allow Tailscale up and down with the existing key.'
-   if((Read-Host 'Type UPDATE to continue') -cne 'UPDATE'){exit 1}
+   Write-Host 'Close this window to cancel before sudo approves the update.'
+   Write-Host 'To continue, enter your Debian login password if prompted, then approve the update with sudo.'
    $dest="dualnet@$($cfg[2])"
-   & "$bin\scp.exe" -o StrictHostKeyChecking=yes "$PSScriptRoot\dualnet-policy.py" ($dest+':./')
-   if($LASTEXITCODE){throw 'Upload failed'}
-   & "$bin\ssh.exe" -o StrictHostKeyChecking=yes -t $dest 'sudo /usr/bin/python3 -I ./dualnet-policy.py setup'
+   # Send the helper as data in the same SSH session that provides a terminal for sudo.
+   $helperData=[Convert]::ToBase64String([IO.File]::ReadAllBytes("$PSScriptRoot\dualnet-policy.py"))
+   # The explicit mktemp template keeps the path free of shell metacharacters.
+   $install='umask 077; temp=$(mktemp /tmp/dualnet-helper.XXXXXXXX) || exit 1; trap ''rm -f -- $temp'' EXIT; printf %s ''{0}'' | base64 -d > $temp && sudo /usr/bin/python3 -I $temp setup' -f $helperData
+   & "$bin\ssh.exe" -o StrictHostKeyChecking=yes -t $dest $install
    if($LASTEXITCODE){throw 'Helper update failed'}
    & "$bin\ssh.exe" -F none -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -i "$root\Key\DualNet-Policy-v1" -T $dest connection-check
    if($LASTEXITCODE){throw 'Helper verification failed'}

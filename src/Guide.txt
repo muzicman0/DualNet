@@ -1,10 +1,10 @@
-﻿DualNet Desktop 0.5.0 • Windows 11 Pro x64 preview
+﻿DualNet Desktop 0.5.3 • Windows 11 Pro x64 preview
 
 Use this preview on a test PC before wider deployment. It assumes a single Windows operator and administrator account. The secondary gateway carries traffic for the whole host. Only connect networks whose administrators permit this arrangement.
 
 Connection controls and upgrades
 
-When upgrading from 0.4.x, run Setup and open DualNet. Choose Menu > Update gateway helper once. Type UPDATE and enter the Debian login and sudo password when prompted. This adds fixed Tailscale up and down commands to the existing restricted key. It keeps the VM, pairing and approved policies. Do this only on a gateway dedicated to DualNet. Disconnecting it affects all users of that gateway.
+When upgrading from 0.4.x, run Setup and open DualNet. Choose Menu > Update gateway helper once. The upload and install share one SSH session. Close the window to cancel before sudo approves the update. To continue, enter your Debian login password and your sudo password when prompted. This adds fixed Tailscale up and down commands to the existing restricted key. It keeps the VM, pairing and approved policies. Do this only on a gateway dedicated to DualNet. Disconnecting it affects all users of that gateway.
 
 Use the dashboard or tray to control either tailnet. Confirmations are on by default. Changing the menu preference affects both networks. Disconnecting a tailnet can break live sessions. The primary action controls the current Windows Tailscale profile. The secondary action pauses the Windows route tasks before disconnecting Debian. The VM stays running and reachable through its private adapter. Reconnect checks the gateway identity and asks Windows to restore only previously enabled managers. Allow time for routes to return. Combined actions run the secondary step first and stop on failure. Each completed step stands.
 
@@ -17,7 +17,7 @@ On a dock, Windows can use Ethernet, Wi-Fi or both. The private VM adapter is se
 For a first test, keep the primary connected. Close important secondary sessions, disconnect the secondary and check that its VM still responds over the private link. Confirm the primary still works. Reconnect and verify expected subnets and peer access before testing the primary separately.
 
 Existing DualNet users
-Run Setup.exe normally. Setup closes idle DualNet desktops from version 0.4.4 onward. For older versions, choose Exit app (keep routing) from the tray menu when prompted and click Retry. Open DualNet, review the detected secondary subnet, router, VM address and primary networks, then select Save and open. Existing keys, running tasks and the gateway are reused. Choose Menu > Use this app at sign-in to replace an older sign-in shortcut. Installing the desktop does not change the routing services.
+Run Setup.exe normally. Setup closes idle DualNet desktops from version 0.4.4 onward. After a successful update, Setup reopens DualNet if it was running and restores its visible or tray-only state. For older versions, choose Exit app (keep routing) from the tray menu when prompted and click Retry. Open DualNet, review the detected secondary subnet, router, VM address and primary networks, then select Save and open. Existing keys, running tasks and the gateway are reused. Choose Menu > Use this app at sign-in to replace an older sign-in shortcut. Installing the desktop does not change the routing services.
 
 New installations
 1. Sign into the primary Tailscale account on Windows. Enable Hyper-V including management tools, restart Windows, and check that OpenSSH Client and the Hyper-V Default Switch are present. Do not enable an exit node during setup.
