@@ -12,7 +12,7 @@ using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
 class Sheet:DataGridView {public Sheet(){DoubleBuffered=true;}}
-class Desktop:Form {
+partial class Desktop:Form {
  static readonly Color ink=Color.FromArgb(21,38,62), slate=Color.FromArgb(84,103,125), ice=Color.FromArgb(242,246,250), hair=Color.FromArgb(219,228,236), sea=Color.FromArgb(0,109,95), blue=Color.FromArgb(49,91,188), gold=Color.FromArgb(159,79,13);
  readonly Sheet grid=new Sheet();
  readonly NotifyIcon tray=new NotifyIcon();
@@ -111,13 +111,15 @@ class Desktop:Form {
     if(home)g.DrawPolygon(pen,new[]{new Point(x+7,116),new Point(x+16,108),new Point(x+25,116),new Point(x+25,125),new Point(x+19,125),new Point(x+19,119),new Point(x+14,119),new Point(x+14,125),new Point(x+8,125),new Point(x+8,116)});
     else {g.DrawRectangle(pen,x+7,112,19,13);g.DrawRectangle(pen,x+13,108,7,4);g.DrawLine(pen,x+7,118,x+26,118);}
   }
-  Caption(g,home?Networks.Secondary:Networks.Primary,head,ink,x+43,100,width-205,34);
-  int px=left+width-125;
+  Caption(g,home?Networks.Secondary:Networks.Primary,head,ink,x+43,100,width-310,34);
+  int px=left+width-240;
+  string state=linkState[home?1:0];ok=ok&&state=="Connected";
   Box(g,new Rectangle(px,104,106,26),ok?Color.FromArgb(223,245,236):Color.FromArgb(255,239,218),Color.Transparent,13);
   using(var brush=new SolidBrush(ok?sea:gold))g.FillEllipse(brush,px+11,114,7,7);
   string badge=home?(policyError?"Check list":homeActive+"/"+homeCount+" routes"):workOK+"/"+nets.Length+" routes";
+  if(state!="Connected")badge=state.StartsWith("Paused")?"Paused":state=="Disconnected"?"Off":"Check";
   Caption(g,badge,small,ok?sea:gold,px+22,104,83,26);
-  Caption(g,home?pathTitle+"    •    "+lease:"Windows Tailscale",small,ink,x,138,width-36,24);
+  Caption(g,state!="Connected"?state+(home?"   •   Debian gateway":"   •   Windows Tailscale"):home?pathTitle+"    •    "+lease:"Windows Tailscale",small,ink,x,138,width-36,24);
  }
  protected override void OnPaint(PaintEventArgs e){
   base.OnPaint(e);var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
@@ -141,6 +143,8 @@ class Desktop:Form {
   int w=ClientSize.Width,h=ClientSize.Height;
   networks.Location=new Point(w-420,13);ping.Location=new Point(w-288,13);settings.Location=new Point(w-134,13);
   int half=(w-64)/2;
+  switches[0].Location=new Point(24+half-126,99);
+  switches[1].Location=new Point(40+2*half-126,99);
   leftRoutes.Bounds=new Rectangle(43,162,half-38,66);
   rightRoutes.Bounds=new Rectangle(59+half,162,half-38,66);
   search.Bounds=new Rectangle(w-380,245+extra,188,23);refresh.Location=new Point(w-170,237+extra);
@@ -153,8 +157,9 @@ class Desktop:Form {
  }
  void Alert(string s,bool bad=false){notice.Text=s;notice.ForeColor=bad?gold:slate;tip.SetToolTip(notice,s);}
  void State(){
-  refresh.Enabled=!busy&&!dirty;save.Enabled=dirty&&!busy&&fresh;discard.Enabled=dirty&&!busy;
-  ssh.Enabled=grid.CurrentRow!=null && !busy && grid.CurrentRow.Tag!=null && (new[]{"Dev SSH","Routed"}).Contains(Convert.ToString(grid.CurrentRow.Cells[7].Value));
+  UpdateControls();
+  refresh.Enabled=!busy&&!dirty&&SecondaryReady;save.Enabled=dirty&&!busy&&fresh&&SecondaryReady;discard.Enabled=dirty&&!busy;
+  ssh.Enabled=SecondaryReady&&grid.CurrentRow!=null && !busy && grid.CurrentRow.Tag!=null && (new[]{"Dev SSH","Routed"}).Contains(Convert.ToString(grid.CurrentRow.Cells[7].Value));
   save.BackColor=save.Enabled?sea:ice;save.FlatAppearance.BorderColor=save.Enabled?sea:hair;
  }
  void Filter(){
@@ -229,13 +234,14 @@ class Desktop:Form {
     string msg=Paths.Log();DateTime when;var marker="Verified OPNsense direct on interface "+r.index;
     directHome=r.bits==Profile.Bits&&r.hop.ip==0&&msg.EndsWith(marker)&&DateTime.TryParse(msg.Split(' ')[0],out when)&&Math.Abs((DateTime.Now-when).TotalSeconds)<45;
     homeOK=directHome;
-    pathTitle=directHome?"Local network":"Other network route detected";
-    lease=directHome?"Direct LAN   •   Certificate matched":"Unverified path   •   DualNet standing by";
+    pathTitle=directHome?"Local network":r.bits==Profile.Bits&&r.hop.ip==0?"Local LAN (unverified)":"Other network route detected";
+    lease=directHome?"Direct LAN   •   Certificate matched":"DualNet standing by";
    }
   }catch{lease="Route unavailable";}
   for(int i=0;i<nets.Length;i++){
    bool active=false;
    try{var r=Paths.Best(Paths.work[i]);active=r.hop.ToString()=="100.100.100.100"&&r.network+"/"+r.bits==nets[i];}catch{}
+   if(linkState[0]!="Connected")active=false;
    if(active)workOK++;
    routes.Add(nets[i]+"|"+(active?"Windows Tailscale":"Expected route unavailable"));
   }
@@ -251,11 +257,17 @@ class Desktop:Form {
     routes.Add(cidr+"|"+status);
    }
   }catch{policyError=true;routes.Add("List unavailable|Cannot read approved subnets");}
+  if(!SecondaryReady&&!directHome){
+   homeActive=0;
+   for(int i=0;i<routes.Count;i++)routes[i]=routes[i].Split('|')[0]+"|"+linkState[1];
+  }
   homeCount=routes.Count;
   ShowRoutes(rightRoutes,routes);
   bool allHome=!policyError&&homeActive==homeCount;
-  tray.Icon=allHome&&(nets.Length>0&&workOK==nets.Length)?yes:no;
-  tray.Text="DualNet | "+Networks.Primary+" "+workOK+"/"+nets.Length+" | "+(allHome?"Routed":"Check");
+  tray.Icon=SecondaryReady&&linkState[0]=="Connected"&&allHome&&(nets.Length>0&&workOK==nets.Length)?yes:no;
+  string summary=Networks.Primary+" "+linkState[0]+" | "+Networks.Secondary+" "+linkState[1];
+  tray.Text=summary.Substring(0,Math.Min(63,summary.Length));
+  if(IsHandleCreated)CheckLinks();
   foreach(DataGridViewRow r in grid.Rows)if(r.Tag!=null){var current=Route(ip(r));if(current!=(string)r.Cells[7].Value)r.Cells[7].Value=current;}
   State();Invalidate(new Rectangle(0,65,ClientSize.Width,154+extra));
  }
@@ -272,7 +284,7 @@ class Desktop:Form {
   }catch(Exception e){ping.Enabled=true;ping.Text="Ping router";Alert(e.Message,true);}
  }
  void Run(string mode){
-  if(busy||testing||mode=="Refresh"&&dirty)return;
+  if(busy||testing||!SecondaryReady||mode=="Refresh"&&dirty)return;
   bool silent=paired;
   try{
    string script=Path.Combine(Application.StartupPath,"Devices.ps1");
@@ -356,6 +368,7 @@ class Desktop:Form {
  }
  void Menus(){
   menu.Items.Add("Open DualNet",null,delegate{Open();});
+  Connections();
   menu.Items.Add("Network setup",null,delegate{if(!busy&&!dirty)Profile.Wizard(false);else Alert("Save or discard edits and wait for refresh.");});
   menu.Items.Add("User guide",null,delegate{Profile.Guide();});
   menu.Items.Add("Route details",null,delegate{MessageBox.Show(this,Paths.Report(),"Windows routes and last manager update");});
@@ -417,7 +430,7 @@ class Desktop:Form {
   Controls.Add(grid);
  }
  public Desktop(bool test=false){
-  Networks.LoadNames();testing=test;DoubleBuffered=true;Text="DualNet   /   Preview 0.4.4";BackColor=ice;ForeColor=ink;Font=new Font("Segoe UI",10);StartPosition=FormStartPosition.CenterScreen;
+  Networks.LoadNames();testing=test;DoubleBuffered=true;Text="DualNet   /   Preview 0.5.0";BackColor=ice;ForeColor=ink;Font=new Font("Segoe UI",10);StartPosition=FormStartPosition.CenterScreen;
   MinimumSize=new Size(960,605);var area=Screen.PrimaryScreen.WorkingArea;
   ClientSize=new Size(Math.Min(area.Width-55,1110),Math.Min(area.Height-85,805));
   yes=Badge(sea);no=Badge(gold);Icon=yes;
@@ -430,7 +443,7 @@ class Desktop:Form {
   ssh=Btn("Open SSH",127,delegate{Launch();});
   discard=Btn("Discard",103,delegate{try{Populate(inventory,policy);Alert("Edits discarded.");next=DateTime.Now;}catch(Exception ex){Alert(ex.Message,true);}});
   save=Btn("Apply changes",145,delegate{Apply();},true);
-  networks=Btn("Networks",122,delegate{if(busy||dirty){Alert("Wait for refresh or save edits first.");return;}clock.Stop();try{using(var win=new Networks())win.ShowDialog(this);}finally{clock.Start();Poll();Invalidate();}}); settings=Btn("Menu  ▾",110,delegate{menu.Show(settings,new Point(0,settings.Height));});
+  networks=Btn("Networks",122,delegate{if(!SecondaryReady){Alert("Connect the gateway first.");return;}if(busy||dirty){Alert("Wait for refresh or save edits first.");return;}clock.Stop();try{using(var win=new Networks())win.ShowDialog(this);}finally{clock.Start();Poll();Invalidate();}}); settings=Btn("Menu  ▾",110,delegate{menu.Show(settings,new Point(0,settings.Height));});
   foreach(var panel in new[]{leftRoutes,rightRoutes}){
    panel.AutoScroll=true;panel.BackColor=Color.White;Controls.Add(panel);
   }
@@ -440,7 +453,7 @@ class Desktop:Form {
   if(!testing){
    try{if(File.Exists(inventory))Populate(inventory,policy);}catch(Exception ex){Alert(ex.Message,true);}
    if(!paired)Alert("Refresh manually to sign in to the gateway.");
-   tray.Visible=true;clock.Start();
+   tray.Visible=true;clock.Start();HandleCreated+=delegate{CheckLinks();};
    Shown+=delegate{if(paired&&DateTime.Now>=next)Run("Refresh");};
   }
   FormClosing+=delegate(object o,FormClosingEventArgs e){if(!closing&&e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();}};

@@ -26,9 +26,18 @@ def validate(raw):
     for line in lines[1:-1]:
         if not re.fullmatch(pattern,line): raise ValueError('Invalid entry')
     return ''.join(x+'\n' for x in lines[1:-1])
+def connection(raw):
+    if raw in (b'connection-up',b'connection-down',b'connection-check'):
+        if raw!=b'connection-check':
+            args=['up'] if raw==b'connection-up' else ['down']
+            subprocess.run(['/usr/bin/tailscale']+args,check=True,timeout=22,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        print('OK')
+        return True
+    return False
 def apply():
     import fcntl
     raw=sys.stdin.buffer.read(65537)
+    if connection(raw):return
     if raw.splitlines()[:1]==[b'DUALNET-LANS-1']:
         lines=raw.decode('ascii').splitlines()
         if len(raw)>2048 or lines[-1]!='END':raise ValueError('Incomplete subnet policy')
@@ -61,9 +70,12 @@ def main(mode):
         cmd=os.environ.get('SSH_ORIGINAL_COMMAND','')
         if cmd=='networks' and Path('/usr/local/sbin/dualnet-subnets').exists():
             os.execv('/usr/sbin/ip',['ip','-j','-4','route','show','table','52'])
+        if cmd in ('connection-up','connection-down','connection-check'):
+            subprocess.run(['/usr/bin/sudo','-n',str(helper),'apply'],input=cmd.encode('ascii'),check=True)
+            return
         if cmd=='inventory': os.execv('/usr/bin/tailscale',['tailscale','status','--json'])
         if cmd=='policy': os.execv('/usr/bin/sudo',['sudo','-n',str(helper),'apply'])
-        raise SystemExit('Only inventory and policy are supported')
+        raise SystemExit('Unsupported DualNet operation')
     if os.geteuid()!=0:raise SystemExit('Requires sudo')
     if mode=='setup':setup()
     elif mode=='apply':apply()

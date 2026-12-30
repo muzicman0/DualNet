@@ -1,8 +1,14 @@
-# DualNet 0.4.4 preview
+# DualNet 0.5.0 preview
 
 DualNet lets Windows applications reach two Tailscale networks at once. The Windows client stays signed in to the primary network. A Debian VM in Hyper-V connects to the secondary network and forwards traffic for selected subnets and devices.
 
 Use the dashboard to name both networks, check routes, and choose TCP and UDP ports for individual devices. Shared devices appear in the same list. Closing the dashboard leaves the tray monitor running. Exiting the monitor leaves routing active.
+
+## Connection controls in 0.5.0
+
+Use either card or the tray menu to connect or disconnect one tailnet. Disconnecting the secondary network pauses its managed Windows routes and runs Tailscale down in the VM. The VM and private management link stay available. Local LAN paths are independent.
+
+**Upgrading from 0.4.x** — Run Setup, open DualNet, then select **Menu → Update gateway helper** once. Review the new connection permissions before typing UPDATE. Read the [guide](src/Guide.txt) for recovery and testing.
 
 ## Getting started
 
@@ -26,6 +32,7 @@ For a signed release, configure Microsoft Artifact Signing locally, including th
 
     powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\src\Assistant.ps1 Test
     powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\src\Subnets.ps1 Test
+    powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\ConnectionTests.ps1
     python GatewayTests.py
     (Start-Process .\Setup.exe -ArgumentList /verify -Wait -PassThru).ExitCode
 

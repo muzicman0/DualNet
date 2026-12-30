@@ -1,4 +1,4 @@
-param([ValidateSet('Start','Machine','Routes','Test','StopRoutes')][string]$Action='Start')
+param([ValidateSet('Start','Upgrade','Machine','Routes','Test','StopRoutes')][string]$Action='Start')
 $ErrorActionPreference='Stop'
 $root=Join-Path $env:LOCALAPPDATA DualNet
 $profileFile=Join-Path $root desktop.ini
@@ -91,6 +91,19 @@ try{
  }
  $cfg=Get-Content $profileFile
  Validate
+ if($Action -eq 'Upgrade'){
+   if(!(Test-Path "$root\Key\paired")){throw 'Pair first'}
+   Write-Host 'Update the restricted helper to allow Tailscale up and down with the existing key.'
+   if((Read-Host 'Type UPDATE to continue') -cne 'UPDATE'){exit 1}
+   $dest="dualnet@$($cfg[2])"
+   & "$bin\scp.exe" -o StrictHostKeyChecking=yes "$PSScriptRoot\dualnet-policy.py" ($dest+':./')
+   if($LASTEXITCODE){throw 'Upload failed'}
+   & "$bin\ssh.exe" -o StrictHostKeyChecking=yes -t $dest 'sudo /usr/bin/python3 -I ./dualnet-policy.py setup'
+   if($LASTEXITCODE){throw 'Helper update failed'}
+   & "$bin\ssh.exe" -F none -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -i "$root\Key\DualNet-Policy-v1" -T $dest connection-check
+   if($LASTEXITCODE){throw 'Helper verification failed'}
+   return
+ }
  if($Action -eq 'Machine'){Machine;return}
  if($Action -eq 'Routes'){Routes;return}
  if(!(Test-Path "$bin\ssh.exe")){throw 'Install Windows OpenSSH Client from Optional Features.'}

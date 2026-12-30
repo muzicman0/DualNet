@@ -24,3 +24,16 @@ for file in ('devices.check','dualnet-policy.py'):
     code=P('src',file).read_text(encoding='utf-8-sig')
     compile(code,file,'exec')
 print('Secondary route, filtering, overlap, nft generation, template and syntax checks passed.')
+
+from unittest.mock import patch
+connection=runpy.run_path('src/dualnet-policy.py')['connection']
+with patch('subprocess.run') as execute:
+    assert not connection(b'connection-up --reset')
+    assert not connection(b'connection-down\\n')
+    assert connection(b'connection-check')
+    execute.assert_not_called()
+    for action in ('up','down'):
+        assert connection(('connection-'+action).encode())
+        assert execute.call_args.args[0]==['/usr/bin/tailscale',action]
+    assert execute.call_count==2
+print('Restricted gateway controls passed.')

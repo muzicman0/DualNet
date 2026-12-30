@@ -15,7 +15,7 @@ if($Remove){
     exit
 }
 Write-Host 'One-time setup for DualNet. This creates a dedicated local SSH key.'
-Write-Host 'Debian will allow inventory and reviewed peer policy updates with no sudo password.'
+Write-Host 'Debian will allow inventory, connection control and reviewed policy updates with no sudo password.'
 Write-Host 'Only the public key and setup scripts are copied to the gateway.'
 if((Read-Host 'Type PAIR to continue') -cne 'PAIR'){exit}
 $null=New-Item -Type Directory -Path $dir -Force

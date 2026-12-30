@@ -1,6 +1,20 @@
-﻿DualNet Desktop 0.4 • Windows 11 Pro x64 preview
+﻿DualNet Desktop 0.5.0 • Windows 11 Pro x64 preview
 
 Use this preview on a test PC before wider deployment. It assumes a single Windows operator and administrator account. The secondary gateway carries traffic for the whole host. Only connect networks whose administrators permit this arrangement.
+
+Connection controls and upgrades
+
+When upgrading from 0.4.x, run Setup and open DualNet. Choose Menu > Update gateway helper once. Type UPDATE and enter the Debian login and sudo password when prompted. This adds fixed Tailscale up and down commands to the existing restricted key. It keeps the VM, pairing and approved policies. Do this only on a gateway dedicated to DualNet. Disconnecting it affects all users of that gateway.
+
+Use the dashboard or tray to control either tailnet. Confirmations are on by default. Changing the menu preference affects both networks. Disconnecting a tailnet can break live sessions. The primary action controls the current Windows Tailscale profile. The secondary action pauses the Windows route tasks before disconnecting Debian. The VM stays running and reachable through its private adapter. Reconnect checks the gateway identity and asks Windows to restore only previously enabled managers. Allow time for routes to return. Combined actions run the secondary step first and stop on failure. Each completed step stands.
+
+The Tailscale clients retain their running preferences. An intentional disconnect also leaves the secondary tasks disabled across restarts. The monitor respects a stopped client. It checks status approximately every 15 seconds and relies on Tailscale for network recovery. Menu > Retry an unavailable gateway once optionally attempts VM startup after three failed checks following a working connection. Windows may ask for elevation. A stopped VM can also be started by Connect if DualNet can identify it. If prompted to sign in, use the Windows Tailscale client or the Debian console for the corresponding account.
+
+Paused means Windows has a saved task list. If the gateway step failed, it may still be online. Check the VM and choose Connect to restore service, then retry Disconnect. Reconnect before removing DualNet if you want the route tasks left active. Closing the UI does not undo a pause. If the helper update fails, check the host key and SSH access before retrying.
+
+On a dock, Windows can use Ethernet, Wi-Fi or both. The private VM adapter is separate. Local subnets can remain reachable even when Tailscale is off. Multiple local paths may prevent positive LAN verification. Check router identity before connecting. Switching networks can interrupt existing sessions.
+
+For a first test, keep the primary connected. Close important secondary sessions, disconnect the secondary and check that its VM still responds over the private link. Confirm the primary still works. Reconnect and verify expected subnets and peer access before testing the primary separately.
 
 Existing DualNet users
 Run Setup.exe normally. Setup closes idle DualNet desktops from version 0.4.4 onward. For older versions, choose Exit app (keep routing) from the tray menu when prompted and click Retry. Open DualNet, review the detected secondary subnet, router, VM address and primary networks, then select Save and open. Existing keys, running tasks and the gateway are reused. Choose Menu > Use this app at sign-in to replace an older sign-in shortcut. Installing the desktop does not change the routing services.
@@ -11,7 +25,7 @@ New installations
 3. Run Setup.exe and open the app normally. Use the network address and prefix, for example 192.168.44.0/24 and router 192.168.44.1. The default transit address is for the private virtual link. If it conflicts, choose a free private /30 and enter its second usable address. Primary prefixes are optional dashboard indicators. Verify the detected list. Do not include credentials.
 4. Choose Start setup. Approve the Windows prompt. CREATE downloads Debian 13 amd64 netinst from Debian, compares SHA512SUMS, and creates a 1 GB Hyper-V VM with a dynamic 16 GB virtual disk and private switch. Installation needs internet access. Keep both setup windows open. Use the Default Switch MAC to select the internet interface. Install Debian on the new 16 GB VM disk only. Use hostname dualnet, leave the root password empty, create user dualnet with a strong password, choose SSH server and standard utilities only. Eject the ISO in VMConnect and restart the guest.
 5. At the guest console run ip -br addr and identify the transit NIC by MAC. Use the temporary IP commands the assistant prints for that NIC. Compare the console's Ed25519 host key fingerprint with the one shown by Windows before accepting. If it differs, stop and check the VM.
-6. The assistant connects using OpenSSH, installs Tailscale and nftables and displays an authorization URL. Open the URL in a private browser, sign into the secondary account and approve the new device if required. You may need the guest password several times for initial setup. PAIR creates a dedicated local key and restricts it to peer inventory and allowed port updates. Windows asks for elevation to install the route tasks. Use the same administrator account.
+6. The assistant connects using OpenSSH, installs Tailscale and nftables and displays an authorization URL. Open the URL in a private browser, sign into the secondary account and approve the new device if required. You may need the guest password several times for initial setup. PAIR creates a dedicated local key and allows inventory, reviewed subnet and port policies, and Tailscale up and down on this gateway. Windows asks for elevation to install the route tasks. Use the same administrator account.
 7. Test both networks. Open a known SSH or HTTPS destination on each. Verify host keys and web certificates. Try cold startup, sleep and moving between networks before relying on persistent tunnels. The app refreshes inventory while visible and idle. Route badges describe the selected Windows paths and do not prove service availability.
 
 Networks and display names

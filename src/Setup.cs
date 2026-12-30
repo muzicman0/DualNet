@@ -12,10 +12,10 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 [assembly:AssemblyTitle("DualNet Setup")]
 [assembly:AssemblyProduct("DualNet")]
-[assembly:AssemblyVersion("0.4.4.0")]
+[assembly:AssemblyVersion("0.5.0.0")]
 class Setup:Form {
  const string key=@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\DualNet.Desktop";
- const string version="0.4.4";
+ const string version="0.5.0";
  static string pf=Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
  static string folder=Path.Combine(pf,"DualNet");
  static string link=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms),"DualNet.lnk");
