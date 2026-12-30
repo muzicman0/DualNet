@@ -1,4 +1,4 @@
-param([ValidateSet('Status','PrimaryUp','PrimaryDown','SecondaryUp','SecondaryDown','Pause','Resume','Boot','Recover','Test')][string]$Mode='Status')
+param([ValidateSet('Status','Maintenance','PrimaryUp','PrimaryDown','SecondaryUp','SecondaryDown','Pause','Resume','Boot','Recover','Test')][string]$Mode='Status')
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot\Transit.ps1"
 $pf=$env:ProgramFiles
@@ -72,6 +72,78 @@ function StateOf($secondary){
    if($v.Self.Online -eq $false){return 'Offline'}
    return 'Connected'
  }catch{return 'Unavailable'}
+}
+function ReleaseNumber([string]$version) {
+ return [regex]::Match($version, '\d+\.\d+\.\d+').Value
+}
+function MaintenanceReport([string]$desktopVersion) {
+ $attention=$false
+ $bundledHelperVersion='0.7.0'
+ $lines=@("DualNet Desktop $desktopVersion")
+ $windowsVersion=''
+ try{
+   $windows=(& $exe status --json 2>$null | Out-String) | ConvertFrom-Json
+   $windowsVersion=ReleaseNumber $windows.Version
+ }catch{}
+ if($windowsVersion){
+   $lines+="Windows Tailscale $windowsVersion"
+   if($windows.ClientVersion.LatestVersion -and !$windows.ClientVersion.RunningLatest){
+     $lines+="Windows Tailscale update $($windows.ClientVersion.LatestVersion) is available."
+     $attention=$true
+   }elseif(!$windows.ClientVersion){
+     $lines+='Windows Tailscale update status is unavailable.'
+   }
+ }else{$lines+='Windows Tailscale version is unavailable.'}
+
+ $lines+=''
+ $gateway=$null
+ try{$gateway=(& $ssh @opts $dest maintenance 2>$null | Out-String) | ConvertFrom-Json}catch{}
+ if(!$gateway.helperVersion){
+   $inventory=$null
+   try{$inventory=(& $ssh @opts $dest inventory 2>$null | Out-String) | ConvertFrom-Json}catch{}
+   if($inventory.Version){
+     $linuxVersion=ReleaseNumber $inventory.Version
+     $lines+="Debian Tailscale $linuxVersion"
+     if($windowsVersion -and $linuxVersion -and $windowsVersion -ne $linuxVersion){
+       $lines+='Windows and Debian are running different Tailscale versions.'
+     }
+     $attention=$true
+     $lines+='The gateway responds but maintenance status is unavailable. Choose Menu > Update gateway helper.'
+   }else{$lines+='Gateway maintenance status is unavailable. Check the VM and pairing.'}
+ }else{
+   $lines+="Gateway helper $($gateway.helperVersion)"
+   if([version]$gateway.helperVersion -lt [version]$bundledHelperVersion){
+     $attention=$true
+     $lines+='A newer helper is included with this desktop. Use Menu > Update gateway helper.'
+   }elseif($gateway.helperVersion -ne $bundledHelperVersion){
+     $lines+='The gateway helper is newer than the one bundled with this desktop.'
+   }
+   $linuxVersion=ReleaseNumber $gateway.tailscaleInstalled
+   if($linuxVersion){$lines+="Debian Tailscale $linuxVersion (installed package)"}else{$lines+='Debian Tailscale version is unavailable.'}
+   if($windowsVersion -and $linuxVersion -and $windowsVersion -ne $linuxVersion){
+     $lines+='Windows and Debian are running different Tailscale versions.'
+   }
+   if($gateway.tailscaleUpdate){
+     $attention=$true
+     $lines+="Debian Tailscale update $($gateway.tailscaleCandidate) is available."
+   }
+   if($null -eq $gateway.debianUpdates){
+     $lines+='Debian APT update status is unavailable.'
+   }elseif($gateway.debianUpdates -gt 0){
+     $attention=$true
+     $lines+="$($gateway.debianUpdates) other APT package update(s) available."
+   }else{$lines+='No other APT package updates found.'}
+   $lines+='Debian update checks use the VM''s cached package lists.'
+   if($gateway.rebootRequired){
+     $attention=$true
+     $lines+='Gateway reboot required. Reboot during a maintenance window.'
+   }elseif($gateway.differentBootKernel){
+     $attention=$true
+     $lines+="Gateway reboot suggested. The default kernel is $($gateway.bootKernel) and the running kernel is $($gateway.runningKernel)."
+   }else{$lines+='No gateway reboot signal detected.'}
+ }
+ if($attention){'attention'}else{'normal'}
+ $lines
 }
 function Native($verb){
  $info=New-Object Diagnostics.ProcessStartInfo
@@ -159,6 +231,11 @@ try{
  $dest="dualnet@$gw"
  $opts=@('-F','none','-T','-o','BatchMode=yes','-o','StrictHostKeyChecking=yes','-o','ConnectTimeout=4','-o','ServerAliveInterval=4','-o','ServerAliveCountMax=2','-o','IdentitiesOnly=yes','-i',"$root\Key\DualNet-Policy-v1")
  switch($Mode){
+  'Maintenance'{
+   $desktopVersion=ReleaseNumber ([Diagnostics.FileVersionInfo]::GetVersionInfo("$PSScriptRoot\DualNet.exe").FileVersion)
+   MaintenanceReport $desktopVersion
+   return
+  }
   'Pause'{Manage $false;return}
   'Resume'{Manage $true;return}
   'Boot'{BootVM;return}

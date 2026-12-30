@@ -10,7 +10,7 @@ using System.Linq;
 using System.Collections.Generic;
 using System.Reflection;
 [assembly: AssemblyTitle("DualNet")]
-[assembly: AssemblyVersion("0.6.0.0")]
+[assembly: AssemblyVersion("0.7.0.0")]
 [assembly: AssemblyProduct("DualNet")]
 class Profile {
  internal static string Home="",Network="",Gateway="172.29.239.2",Probe="",Self="",Exempt="";

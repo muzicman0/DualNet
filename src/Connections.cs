@@ -10,6 +10,9 @@ partial class Desktop {
  readonly ToolStripMenuItem[] actions=new ToolStripMenuItem[2];
  readonly ToolStripMenuItem warn=new ToolStripMenuItem("Confirm before disconnecting"){CheckOnClick=true};
  DateTime checkAfter=DateTime.MinValue;
+ DateTime maintenanceAfter=DateTime.UtcNow.AddMinutes(1);
+ bool maintenanceAttention;
+ readonly ToolStripMenuItem maintenanceItem=new ToolStripMenuItem("Maintenance status...");
  bool checking;
  int generation;
  int queued=-1;
@@ -97,6 +100,9 @@ partial class Desktop {
    catch(Exception e){recover.Checked=false;Alert(e.Message,true);}
   };
   menu.Items.Add(recover);
+  maintenanceItem.Click+=delegate{if(!testing&&!busy&&!checking)Execute("MaintenanceDetails",-1);};
+  menu.Opening+=delegate{maintenanceItem.Enabled=!busy&&!checking;};
+  menu.Items.Add(maintenanceItem);
   menu.Items.Add("Update gateway helper...",null,delegate{
    if(!busy&&!dirty)Execute("Upgrade",-1);
   });
@@ -109,12 +115,15 @@ partial class Desktop {
   Execute((side==0?"Primary":"Secondary")+(up?"Up":"Down"),side);
  }
  void CheckLinks(){
-  if(testing||checking||busy||closing||DateTime.UtcNow<checkAfter)return;
-  Execute("Status",-1);
+  if(testing||checking||busy||closing)return;
+  var now=DateTime.UtcNow;
+  if(now>=maintenanceAfter)Execute("Maintenance",-1);
+  else if(now>=checkAfter)Execute("Status",-1);
  }
  void Execute(string mode,int side){
   bool status=mode=="Status",upgrade=mode=="Upgrade";
-  if(status)checking=true;
+  bool maintenance=mode=="Maintenance"||mode=="MaintenanceDetails";
+  if(status||maintenance)checking=true;
   else{
    generation++;busy=true;grid.Enabled=false;
    if(side>=0)linkState[side]=mode=="Recover"?"Recovering":mode.EndsWith("Up")?"Connecting":"Disconnecting";
@@ -124,7 +133,7 @@ partial class Desktop {
   int token=generation;
   string script=Path.Combine(Application.StartupPath,upgrade?"Assistant.ps1":"Connections.ps1");
   var info=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe"),
-   "-NoProfile "+(upgrade?"":"-NonInteractive ")+"-ExecutionPolicy RemoteSigned -File \""+script+"\" "+mode){
+   "-NoProfile "+(upgrade?"":"-NonInteractive ")+"-ExecutionPolicy RemoteSigned -File \""+script+"\" "+(maintenance?"Maintenance":mode)){
    UseShellExecute=upgrade,CreateNoWindow=!upgrade,RedirectStandardOutput=!upgrade
   };
   System.Threading.ThreadPool.QueueUserWorkItem(delegate{
@@ -133,7 +142,7 @@ partial class Desktop {
     using(var p=Process.Start(info)){
      if(!upgrade){
       var reading=p.StandardOutput.ReadToEndAsync();
-      if(status&&!p.WaitForExit(25000)){p.Kill();throw new TimeoutException("Status timed out");}
+      if((status||maintenance)&&!p.WaitForExit(35000)){p.Kill();throw new TimeoutException("Status timed out");}
       output=reading.Result.Trim();
      }
      p.WaitForExit();success=p.ExitCode==0;
@@ -141,9 +150,21 @@ partial class Desktop {
    }catch(Exception e){output=e.Message;}
    if(IsDisposed||closing)return;
    try{BeginInvoke(new Action(delegate{
-    if(status)checking=false;
+    if(status||maintenance)checking=false;
     if(token!=generation||closing)return;
-    if(status){
+    if(maintenance){
+     maintenanceAfter=DateTime.UtcNow.AddMinutes(15);
+     int newline=output.IndexOf('\n');
+     string flag=newline>=0?output.Substring(0,newline).Trim():"";
+     if(success&&(flag=="normal"||flag=="attention")){
+      maintenanceAttention=flag=="attention";
+      maintenanceItem.Text=maintenanceAttention?"Maintenance needs attention...":"Maintenance status...";
+      output=output.Substring(newline+1);
+     }else output="Maintenance status is unavailable. Check the Windows Tailscale client and the gateway connection.";
+     Poll();
+     if(mode=="MaintenanceDetails")MessageBox.Show(this,output,"DualNet maintenance");
+     return;
+    }else if(status){
      var parts=output.Split('|');
      if(!success||parts.Length!=2)parts=new[]{"Unavailable","Unavailable"};
      for(int i=0;i<2;i++){
@@ -167,6 +188,7 @@ partial class Desktop {
       if(success){Execute(mode.EndsWith("Up")?"PrimaryUp":"PrimaryDown",0);return;}
      }
      if(upgrade)output=success?"Gateway helper updated.":"Gateway update incomplete.";
+     if(upgrade&&success)maintenanceAfter=DateTime.MinValue;
      if(output=="")output="Check the Tailscale client and gateway helper.";
      Alert(output,!success);
      checkAfter=DateTime.MinValue;

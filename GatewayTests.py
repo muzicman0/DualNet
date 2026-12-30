@@ -37,3 +37,25 @@ with patch('subprocess.run') as execute:
         assert execute.call_args.args[0]==['/usr/bin/tailscale',action]
     assert execute.call_count==2
 print('Restricted gateway controls passed.')
+
+import contextlib, io
+maintenance=runpy.run_path('src/dualnet-policy.py')['maintenance']
+def apt_status(command, *args, **kwargs):
+    if command[0]=='/usr/bin/apt-get':
+        assert '-s' in command
+        return 'Inst curl [1] (2 Debian)\nInst tailscale:amd64 [1.2.3] (1.2.4 Tailscale)\n'
+    assert command==('/usr/bin/apt-cache','policy','tailscale')
+    return '  Installed: 1.2.3\n  Candidate: 1.2.4\n'
+from types import SimpleNamespace
+out=io.StringIO()
+with patch('subprocess.check_output',side_effect=apt_status), \
+     patch('pathlib.Path.exists',return_value=True), \
+     patch('pathlib.Path.is_file',return_value=False), \
+     patch('os.uname',create=True,return_value=SimpleNamespace(release='test-kernel')), \
+     contextlib.redirect_stdout(out):
+    maintenance()
+report=json.loads(out.getvalue())
+assert report['rebootRequired'] and report['debianUpdates']==1
+assert report['tailscaleUpdate'] and report['tailscaleCandidate']=='1.2.4'
+assert report['tailscaleInstalled']=='1.2.3' and not report['differentBootKernel']
+print('Read-only maintenance reporting passed.')

@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-import os,sys,subprocess,runpy,stat,tempfile,re
+import os,sys,subprocess,runpy,stat,tempfile,re,json
 from pathlib import Path
 helper=Path('/usr/local/sbin/dualnet-policy')
 engine=Path('/usr/local/sbin/dualnet-devices')
@@ -65,9 +65,45 @@ def setup():
     subprocess.run(['/usr/sbin/visudo','-cf','-'],input=rule,text=True,check=True)
     write_atomic(helper,Path(__file__).read_bytes(),0o755)
     write_atomic(sudoers,rule.encode(),0o440)
+
+def maintenance():
+    """Read-only status. Runs as the SSH user and uses cached APT metadata."""
+    def apt(*args):
+        try:
+            return subprocess.check_output(args, text=True, timeout=6,
+                                           env={'LC_ALL':'C'}, stderr=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError):
+            return None
+
+    packages = apt('/usr/bin/apt-get', '-s', '--no-remove', 'upgrade')
+    upgrades = None if packages is None else re.findall(r'^Inst (\S+)', packages, re.M)
+    policy = apt('/usr/bin/apt-cache', 'policy', 'tailscale')
+    installed = re.search(r'^\s*Installed: ([^\s]+)', policy or '', re.M)
+    candidate = re.search(r'^\s*Candidate: ([^\s]+)', policy or '', re.M)
+    running_kernel = os.uname().release
+    next_kernel = Path('/vmlinuz').resolve().name
+    kernel_pending = (Path('/vmlinuz').is_file() and next_kernel.startswith('vmlinuz-')
+                      and next_kernel != 'vmlinuz-' + running_kernel)
+    print(json.dumps({
+        'helperVersion': '0.7.0',
+        'rebootRequired': Path('/run/reboot-required').exists(),
+        'runningKernel': running_kernel,
+        'differentBootKernel': kernel_pending,
+        'bootKernel': next_kernel.removeprefix('vmlinuz-') if kernel_pending else None,
+        'debianUpdates': (sum(package.split(':')[0] != 'tailscale' for package in upgrades)
+                          if upgrades is not None else None),
+        'tailscaleInstalled': installed[1] if installed and installed[1] != '(none)' else None,
+        'tailscaleCandidate': (candidate[1] if candidate and candidate[1] != '(none)' else None),
+        'tailscaleUpdate': bool(upgrades is not None and
+                               any(package.split(':')[0] == 'tailscale' for package in upgrades)),
+    }))
+
 def main(mode):
     if mode=='dispatch':
         cmd=os.environ.get('SSH_ORIGINAL_COMMAND','')
+        if cmd=='maintenance':
+            maintenance()
+            return
         if cmd=='networks' and Path('/usr/local/sbin/dualnet-subnets').exists():
             os.execv('/usr/sbin/ip',['ip','-j','-4','route','show','table','52'])
         if cmd in ('connection-up','connection-down','connection-check'):

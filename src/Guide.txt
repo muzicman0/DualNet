@@ -1,4 +1,4 @@
-﻿DualNet Desktop 0.6.0 • Windows 11 x64 preview
+﻿DualNet Desktop 0.7.0 • Windows 11 x64 preview
 
 Use this preview on a test PC before wider deployment. It assumes a single Windows operator and administrator account. The secondary gateway carries traffic for the whole host. Only connect networks whose administrators permit this arrangement.
 
@@ -15,6 +15,10 @@ Paused means Windows has a saved task list. If the gateway step failed, it may s
 On a dock, Windows can use Ethernet, Wi-Fi or both. The private VM adapter is separate. Local subnets can remain reachable even when Tailscale is off. Multiple local paths may prevent positive LAN verification. Check router identity before connecting. Switching networks can interrupt existing sessions.
 
 For a first test, keep the primary connected. Close important secondary sessions, disconnect the secondary and check that its VM still responds over the private link. Confirm the primary still works. Reconnect and verify expected subnets and peer access before testing the primary separately.
+
+Maintenance status
+
+Choose Menu > Maintenance status to check both Tailscale versions and available updates. Debian checks use cached APT lists. DualNet reports /run/reboot-required or a difference between the running and default Linux kernel. A purple DualNet tray icon means maintenance needs attention. Use Update gateway helper once on an older paired gateway to enable reporting. The check does not install packages or reboot the VM.
 
 Existing DualNet users
 Run Setup.exe normally. Setup closes idle DualNet desktops from version 0.4.4 onward. After a successful update, Setup reopens DualNet if it was running and restores its visible or tray-only state. For older versions, choose Exit app (keep routing) from the tray menu when prompted and click Retry. Open DualNet, review the detected secondary subnet, router, VM address and primary networks, then select Save and open. Existing keys, running tasks and the gateway are reused. Choose Menu > Use this app at sign-in to replace an older sign-in shortcut. Installing the desktop does not change the routing services.

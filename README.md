@@ -2,7 +2,7 @@
 
 DualNet lets Windows apps use two Tailscale networks at the same time. The native Windows Tailscale client handles your primary network. A Debian VM in Hyper-V or VirtualBox connects to your secondary network and forwards traffic for the subnets and devices you select.
 
-**Current preview: 0.6.0**
+**Current preview: 0.7.0**
 
 ## What you can do
 
@@ -18,6 +18,10 @@ DualNet lets Windows apps use two Tailscale networks at the same time. The nativ
 - A Debian 13 guest dedicated to DualNet. The setup assistant guides provisioning, and Debian installation and Tailscale sign-in require operator input.
 - Access to two tailnets and permission to route the selected networks. Routed subnets must not overlap between the two sides.
 - Administrator approval for Windows setup and sudo access in the gateway during provisioning or helper upgrades.
+
+## Maintenance status
+
+**Menu > Maintenance status** compares the Windows and Debian Tailscale versions, checks for available updates, and reports gateway reboot signals. The DualNet tray icon turns purple when maintenance needs attention. Run **Update gateway helper** once if the gateway uses an older helper. The Debian check reads cached APT lists.
 
 ## Install or upgrade
 

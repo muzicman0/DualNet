@@ -51,7 +51,7 @@ partial class Desktop:Form {
  }
  DateTime next=DateTime.MinValue,updated;
  Button networks,refresh,save,ssh,discard,ping,settings;
- Icon yes,no;
+ Icon yes,no,maintenanceIcon;
  Font bold=new Font("Segoe UI Semibold",10),small=new Font("Segoe UI",9),head=new Font("Segoe UI Semibold",15),title=new Font("Segoe UI Semibold",17);
  static string ip(DataGridViewRow r){return Convert.ToString(r.Cells[2].Value);}
  static bool Legacy(string s){return s==Profile.Exempt;}
@@ -264,8 +264,8 @@ partial class Desktop:Form {
   homeCount=routes.Count;
   ShowRoutes(rightRoutes,routes);
   bool allHome=!policyError&&homeActive==homeCount;
-  tray.Icon=SecondaryReady&&linkState[0]=="Connected"&&allHome&&(nets.Length>0&&workOK==nets.Length)?yes:no;
-  string summary=Networks.Primary+" "+linkState[0]+" | "+Networks.Secondary+" "+linkState[1];
+  tray.Icon=maintenanceAttention?maintenanceIcon:SecondaryReady&&linkState[0]=="Connected"&&allHome&&(nets.Length>0&&workOK==nets.Length)?yes:no;
+  string summary=(maintenanceAttention?"Maintenance • ":"")+Networks.Primary+" "+linkState[0]+" | "+Networks.Secondary+" "+linkState[1];
   tray.Text=summary.Substring(0,Math.Min(63,summary.Length));
   if(IsHandleCreated)CheckLinks();
   foreach(DataGridViewRow r in grid.Rows)if(r.Tag!=null){var current=Route(ip(r));if(current!=(string)r.Cells[7].Value)r.Cells[7].Value=current;}
@@ -430,10 +430,10 @@ partial class Desktop:Form {
   Controls.Add(grid);
  }
  public Desktop(bool test=false){
-  Networks.LoadNames();testing=test;DoubleBuffered=true;Text="DualNet   /   Preview 0.6.0";BackColor=ice;ForeColor=ink;Font=new Font("Segoe UI",10);StartPosition=FormStartPosition.CenterScreen;
+  Networks.LoadNames();testing=test;DoubleBuffered=true;Text="DualNet   /   Preview 0.7.0";BackColor=ice;ForeColor=ink;Font=new Font("Segoe UI",10);StartPosition=FormStartPosition.CenterScreen;
   MinimumSize=new Size(960,605);var area=Screen.PrimaryScreen.WorkingArea;
   ClientSize=new Size(Math.Min(area.Width-55,1110),Math.Min(area.Height-85,805));
-  yes=Badge(sea);no=Badge(gold);Icon=yes;
+  yes=Badge(sea);no=Badge(gold);maintenanceIcon=Badge(Color.FromArgb(114,67,179));Icon=yes;
   foreach(var l in new[]{stamp,count,notice}){l.AutoEllipsis=true;l.TextAlign=ContentAlignment.MiddleLeft;l.Font=small;l.ForeColor=slate;l.BackColor=l==notice?ice:Color.White;Controls.Add(l);}
   search.BorderStyle=BorderStyle.None;search.AccessibleName="Search devices";search.TextChanged+=delegate{Filter();};
   search.KeyDown+=delegate(object o,KeyEventArgs e){if(e.KeyCode==Keys.Escape){search.Clear();e.SuppressKeyPress=true;}};
@@ -459,7 +459,7 @@ partial class Desktop:Form {
   FormClosing+=delegate(object o,FormClosingEventArgs e){if(!closing&&e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();}};
  }
  protected override void Dispose(bool disposing){
-  if(disposing){clock.Dispose();tray.Dispose();tip.Dispose();menu.Dispose();yes.Dispose();no.Dispose();}
+  if(disposing){clock.Dispose();tray.Dispose();tip.Dispose();menu.Dispose();yes.Dispose();no.Dispose();maintenanceIcon.Dispose();}
   base.Dispose(disposing);
  }
  [STAThread] static void Main(string[] args){
