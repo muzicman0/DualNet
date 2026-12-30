@@ -1,0 +1,10 @@
+/payload/
+/Setup.exe
+/SHA256.txt
+*.pfx
+*.pem
+*.key
+.env
+__pycache__/
+*.pyc
+/src/*.check

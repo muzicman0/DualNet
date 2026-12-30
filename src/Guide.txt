@@ -1,0 +1,38 @@
+﻿DualNet Desktop 0.4 • Windows 11 Pro x64 preview
+
+Use this preview on a test PC before wider deployment. It assumes a single Windows operator and administrator account. The secondary gateway carries traffic for the whole host. Only connect networks whose administrators permit this arrangement.
+
+Existing DualNet users
+Run Setup.exe normally. Setup closes idle DualNet desktops from version 0.4.4 onward. For older versions, choose Exit app (keep routing) from the tray menu when prompted and click Retry. Open DualNet, review the detected secondary subnet, router, VM address and primary networks, then select Save and open. Existing keys, running tasks and the gateway are reused. Choose Menu > Use this app at sign-in to replace an older sign-in shortcut. Installing the desktop does not change the routing services.
+
+New installations
+1. Sign into the primary Tailscale account on Windows. Enable Hyper-V including management tools, restart Windows, and check that OpenSSH Client and the Hyper-V Default Switch are present. Do not enable an exit node during setup.
+2. The secondary network needs a subnet router advertising at least one approved private IPv4 prefix that does not overlap a primary network. Its access rules must allow the guest. Use a router address inside that prefix for ping. Work means primary, Home means secondary. The profile supports a main LAN, up to 32 additional private subnets and individual secondary Tailscale machines. IPv6 and overlapping addresses are outside this preview.
+3. Run Setup.exe and open the app normally. Use the network address and prefix, for example 192.168.44.0/24 and router 192.168.44.1. The default transit address is for the private virtual link. If it conflicts, choose a free private /30 and enter its second usable address. Primary prefixes are optional dashboard indicators. Verify the detected list. Do not include credentials.
+4. Choose Start setup. Approve the Windows prompt. CREATE downloads Debian 13 amd64 netinst from Debian, compares SHA512SUMS, and creates a 1 GB Hyper-V VM with a dynamic 16 GB virtual disk and private switch. Installation needs internet access. Keep both setup windows open. Use the Default Switch MAC to select the internet interface. Install Debian on the new 16 GB VM disk only. Use hostname dualnet, leave the root password empty, create user dualnet with a strong password, choose SSH server and standard utilities only. Eject the ISO in VMConnect and restart the guest.
+5. At the guest console run ip -br addr and identify the transit NIC by MAC. Use the temporary IP commands the assistant prints for that NIC. Compare the console's Ed25519 host key fingerprint with the one shown by Windows before accepting. If it differs, stop and check the VM.
+6. The assistant connects using OpenSSH, installs Tailscale and nftables and displays an authorization URL. Open the URL in a private browser, sign into the secondary account and approve the new device if required. You may need the guest password several times for initial setup. PAIR creates a dedicated local key and restricts it to peer inventory and allowed port updates. Windows asks for elevation to install the route tasks. Use the same administrator account.
+7. Test both networks. Open a known SSH or HTTPS destination on each. Verify host keys and web certificates. Try cold startup, sleep and moving between networks before relying on persistent tunnels. The app refreshes inventory while visible and idle. Route badges describe the selected Windows paths and do not prove service availability.
+
+Networks and display names
+Choose Networks, enter two different local names and choose Save names. The labels do not modify Tailscale registrations. Use Discover to list additional active gateway routes. On an older paired installation, choose Enable support once and type ENABLE. This installs the additional subnet timer and updates the restricted helper with two operations, reading secondary routes and applying subnet selections. Normal SSH and sudo credentials are required only for the gateway upgrade.
+
+Select only desired networks and choose Apply subnets. Confirm the list and the Windows prompt. New subnets must be exact private routes accepted on the guest, not smaller ranges or arbitrary destinations. The original home network is always separate. For additional networks, outgoing TCP, UDP and echo requests are permitted from the Windows transit IP. Windows checks for competing paths every eight seconds. The gateway refreshes permissions each minute and expires stale entries. Deselect and apply to remove. If Windows approval was cancelled after the guest changed, retry with the intended choices. The interface shows Windows routing, not successful service connections.
+
+Networking
+Home LAN forwarding permits outbound TCP, unicast UDP and ping to the configured router from Windows. Peers are opt-in. Enter comma-separated TCP and/or UDP ports (1 to 65535, up to 32 each). Blank disables that protocol. Review the entire confirmation including filtered devices. Switch accounts only inside the intended guest or Windows client. MagicDNS remains with the primary network. Clients on the secondary tailnet see the VM identity. Keep the VM dedicated to DualNet.
+Windows backs off on competing routes. A fresh configuration leaves an overlapping LAN unverified, since its identity has not been established. Local Windows routes can still send traffic to an unrelated device. An existing configured certificate check is retained when importing an older installation.
+
+Recovery and removal
+Refresh after a network change. Closing the window hides it. Exit app stops only the interface. For an interrupted installation, reopen Network setup and use Setup assistant. The guest IP commands are temporary and not needed after the permanent interface is configured. If the gateway already exists, inspect it before retrying. Avoid reusing a different guest at the same address without verifying its host key.
+To stop only the route tasks created by this preview, before uninstall run this command in an administrator Windows PowerShell window:
+& "$env:ProgramFiles\DualNet\Assistant.ps1" StopRoutes
+Type STOP. Leases expire within five minutes. This does not affect older manually managed installations. Shut down the VM and disable its automatic start if retiring it. Remove the secondary device from its Tailscale admin console when retiring the gateway. Use Hyper-V Manager to review and remove only your dedicated VM, disk and internal switch if no longer needed.
+Windows Settings > Apps > Installed apps > DualNet Desktop removes the app and shortcut. Keys under LocalAppData\DualNet, routing services, the VM and its disk are deliberately preserved. Remove user secrets separately only after revoking them. Keep the previous preview until you have verified migration.
+
+
+
+Shared devices
+Refresh the inventory to load DNS aliases. When Tailscale and OS names differ, the device cell shows both. Hover for the full DNS name. Search by either name, full DNS name, or IP. Shared devices appear alongside other devices with a Shared label. Search for shared to find them. The gateway account must already have accepted the share and the owner must allow the desired ports. Filtering does not remove existing port selections.
+
+The dashboard lists configured subnets on both sides. Hover over a subnet to check its route. Amber marks an unverified route. Scroll within a long list to see more subnets.

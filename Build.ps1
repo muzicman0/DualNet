@@ -1,0 +1,33 @@
+param([string]$SignTool,[string]$SigningDlib,[string]$SigningMetadata)
+$ErrorActionPreference='Stop'
+Set-Location $PSScriptRoot
+$cc="$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+if(!(Test-Path $cc)){throw 'Requires 64-bit Windows .NET Framework compiler'}
+if(($SigningDlib -or $SigningMetadata -or $SignTool) -and !($SignTool -and $SigningDlib -and $SigningMetadata)){throw 'Supply all three signing options or omit them all.'}
+function Sign-ReleaseFile($file){
+ if(!$SignTool){return}
+ & $SignTool sign /v /fd SHA256 /tr http://timestamp.acs.microsoft.com /td SHA256 /dlib $SigningDlib /dmdf $SigningMetadata $file
+ if($LASTEXITCODE){throw "Signing failed $file"}
+ & $SignTool verify /pa /all /tw $file
+ if($LASTEXITCODE){throw "Signature check failed $file"}
+}
+$null=New-Item -ItemType Directory -Force -Path payload
+$files=@('DualNet.exe','Assistant.ps1','Devices.ps1','Pair.ps1','gateway.tpl','home.tpl','bootstrap.tpl','roam.tpl','peers.tpl','devices.tpl','pair.tpl','dualnet-policy.py','Guide.txt','lans.py','Subnets.ps1')
+& $cc /nologo /optimize+ /platform:x64 /target:winexe /win32manifest:src\Desktop.manifest /win32icon:src\DualNet.ico /out:payload\DualNet.exe src\Desktop.cs src\Paths.cs src\Profile.cs src\Networks.cs
+if($LASTEXITCODE){throw 'Application build failed'}
+Sign-ReleaseFile 'payload\DualNet.exe'
+$resources=@()
+foreach($f in $files){
+ if($f -ne 'DualNet.exe'){Copy-Item "src\$f" payload -Force}
+ if($f.EndsWith('.ps1')){$null=[scriptblock]::Create((Get-Content "payload\$f" -Raw))}
+ $resources+="/resource:payload\$f,dn.$f"
+}
+& $cc /nologo /optimize+ /platform:x64 /target:winexe /r:Microsoft.CSharp.dll /win32manifest:src\Desktop.manifest /win32icon:src\DualNet.ico /out:Setup.exe src\Setup.cs @resources
+if($LASTEXITCODE){throw 'Installer build failed'}
+Sign-ReleaseFile 'Setup.exe'
+$p=Start-Process .\Setup.exe -ArgumentList '/verify' -PassThru -Wait
+if($p.ExitCode){throw 'Installer extraction test failed'}
+(Get-FileHash .\Setup.exe).Hash+'  Setup.exe' | Set-Content SHA256.txt -Encoding ascii
+Get-Item Setup.exe | Select-Object Name,Length
+
+
