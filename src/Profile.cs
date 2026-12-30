@@ -10,7 +10,7 @@ using System.Linq;
 using System.Collections.Generic;
 using System.Reflection;
 [assembly: AssemblyTitle("DualNet")]
-[assembly: AssemblyVersion("0.5.3.0")]
+[assembly: AssemblyVersion("0.6.0.0")]
 [assembly: AssemblyProduct("DualNet")]
 class Profile {
  internal static string Home="",Network="",Gateway="172.29.239.2",Probe="",Self="",Exempt="";
@@ -88,7 +88,7 @@ class Profile {
   using(var f=new Form{Text="DualNet   /   Network setup",Font=new Font("Segoe UI",10),StartPosition=FormStartPosition.CenterScreen,BackColor=Color.White,ForeColor=Color.FromArgb(22,43,65),ClientSize=new Size(650,558),MaximizeBox=false,FormBorderStyle=FormBorderStyle.FixedDialog}){
    Action<string,int,int> label=(s,y,h)=>f.Controls.Add(new Label{Text=s,Bounds=new Rectangle(26,y,596,h)});
    f.Controls.Add(new Label{Text=locked?"Use this gateway":"Set up two networks",Font=new Font("Segoe UI Semibold",19),Bounds=new Rectangle(22,18,600,44)});
-   label(warning!=""?warning:locked?"Check the detected settings. Saving here leaves existing gateway services running.":"Keep your primary account in Windows Tailscale. A local Hyper-V guest will connect to your secondary account.",69,50);
+   label(warning!=""?warning:locked?"Check the detected settings. Saving here leaves existing gateway services running.":"Keep your primary account in Windows Tailscale. A local Debian guest will connect to your secondary account.",69,50);
    var fields=new List<TextBox>();
    var names=new[]{"Secondary subnet (CIDR)","Router on this subnet","Private gateway VM address","Primary subnets (optional)"};
    var vals=new[]{Home,Probe,Gateway,Work.Length==0?Discover():string.Join(", ",Work)};
@@ -99,7 +99,12 @@ class Profile {
     fields.Add(b);f.Controls.Add(b);b.BringToFront();
    }
    label("Separate primary subnets with commas. Use non-overlapping private IPv4 ranges.",348,48);
-   label(locked?"To add more secondary subnets or name your tailnets, choose Save and open, then Networks in the dashboard.":"New installations require Windows 11 Pro x64, Hyper-V and OpenSSH. The setup assistant downloads Debian and guides you through the guest installation and Tailscale sign-in.",399,79);
+   var provider=new ComboBox{Bounds=new Rectangle(257,389,364,30),AccessibleName="Gateway setup",DropDownStyle=ComboBoxStyle.DropDownList,Visible=!locked};
+   provider.Items.AddRange(new object[]{"Create a Hyper-V VM (Windows 11 Pro)","Use an existing VirtualBox Debian VM"});
+   provider.SelectedIndex=0;
+   f.Controls.Add(provider);
+   if(!locked)label("Gateway setup",392,27);
+   label(locked?"To add more secondary subnets or name your tailnets, choose Save and open, then Networks in the dashboard.":"Open Guide for the VM setup steps and private network requirements.",429,49);
    var guide=new Button{Text="Guide",Bounds=new Rectangle(25,488,96,40)};
    guide.Click+=delegate{Guide();};f.Controls.Add(guide);
    var ok=new Button{Text=locked?"Save and open":"Start setup",Bounds=new Rectangle(435,488,186,40),BackColor=Color.Teal,ForeColor=Color.White,FlatStyle=FlatStyle.Flat};
@@ -111,7 +116,7 @@ class Profile {
      Directory.CreateDirectory(Root);
      File.WriteAllLines(file,new[]{Home,Probe,Gateway,Self,Exempt,string.Join(",",Work)},System.Text.Encoding.ASCII);
      if(sender==resume||!locked||!Ready){
-      using(var p=Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe"),"-NoProfile -ExecutionPolicy RemoteSigned -File \""+Path.Combine(Application.StartupPath,"Assistant.ps1")+"\""){UseShellExecute=true})){
+      using(var p=Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe"),"-NoProfile -ExecutionPolicy RemoteSigned -File \""+Path.Combine(Application.StartupPath,"Assistant.ps1")+"\" "+(!locked&&provider.SelectedIndex==1?"Existing":"Start")){UseShellExecute=true})){
        f.Enabled=false;while(!p.WaitForExit(100))Application.DoEvents();f.Enabled=true;
        if(p.ExitCode!=0||!Load()||!paired){MessageBox.Show("Setup is incomplete. Reopen the assistant to continue.");return;}
       }

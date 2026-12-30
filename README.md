@@ -1,8 +1,8 @@
 # DualNet for Windows
 
-DualNet lets Windows apps use two Tailscale networks at the same time. The native Windows Tailscale client handles your primary network. A Debian VM in Hyper-V connects to your secondary network and forwards traffic for the subnets and devices you select.
+DualNet lets Windows apps use two Tailscale networks at the same time. The native Windows Tailscale client handles your primary network. A Debian VM in Hyper-V or VirtualBox connects to your secondary network and forwards traffic for the subnets and devices you select.
 
-**Current preview: 0.5.3**
+**Current preview: 0.6.0**
 
 ## What you can do
 
@@ -14,7 +14,7 @@ DualNet lets Windows apps use two Tailscale networks at the same time. The nativ
 
 ## Requirements
 
-- Windows 11 Pro x64 with Hyper-V, its management tools, and the Windows OpenSSH Client.
+- Windows 11 x64 with the Windows OpenSSH Client. On Pro, use guided Hyper-V setup or a prepared VirtualBox VM. On Home, use a prepared VirtualBox VM.
 - A Debian 13 guest dedicated to DualNet. The setup assistant guides provisioning, and Debian installation and Tailscale sign-in require operator input.
 - Access to two tailnets and permission to route the selected networks. Routed subnets must not overlap between the two sides.
 - Administrator approval for Windows setup and sudo access in the gateway during provisioning or helper upgrades.
@@ -22,6 +22,8 @@ DualNet lets Windows apps use two Tailscale networks at the same time. The nativ
 ## Install or upgrade
 
 For a new install, sign in to your primary tailnet in Windows, build the installer as shown below, and run Setup.exe. Open DualNet and follow the setup assistant. See the [setup and removal guide](src/Guide.txt) for VM provisioning, pairing, routing, and cleanup.
+
+For VirtualBox, prepare Debian with NAT and a dedicated host-only adapter, then choose **Use an existing VirtualBox Debian VM** in Network setup. Start the VM manually before connecting. This path has simulated test coverage and awaits an end-to-end test on Windows 11 Home. See the [VirtualBox instructions](src/Guide.txt).
 
 For an existing install, choose **Update / repair** in Setup. If you are upgrading from 0.4.x, open **Menu → Update gateway helper** once to enable the restricted connection commands. Installations with the updated helper can keep using it.
 

@@ -1,6 +1,35 @@
 # Simulate Windows managers without invoking Task Scheduler, SSH or Tailscale.
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot\src\Connections.ps1" Test
+& {
+ $adapterDescription='VirtualBox Host-Only Ethernet Adapter #2'
+ $privateInterface=[pscustomobject]@{InterfaceAlias='Renamed VM link';InterfaceIndex=8}
+ $matches=@($privateInterface)
+ function Get-NetIPAddress($AddressFamily,$IPAddress,$PrefixLength,$ErrorAction) {
+  if($AddressFamily -ne 'IPv4' -or $IPAddress -ne '192.168.55.1' -or $PrefixLength -ne 30){throw 'Incorrect private address lookup'}
+  $matches
+ }
+ function Get-NetAdapter($InterfaceIndex,$ErrorAction) {
+  if($InterfaceIndex -ne 8){throw 'Incorrect interface lookup'}
+  [pscustomobject]@{InterfaceDescription=$adapterDescription}
+ }
+ function Assert-TransitRejected([switch]$VirtualBox) {
+  try{$null=Get-DualNetTransit '192.168.55.2' -VirtualBox:$VirtualBox}
+  catch{return}
+  throw 'Unsafe adapter was accepted'
+ }
+ if((Get-DualNetTransit '192.168.55.2' -VirtualBox).InterfaceIndex -ne 8){throw 'VirtualBox lookup failed'}
+ $adapterDescription='Physical Ethernet Adapter'
+ Assert-TransitRejected
+ $privateInterface.InterfaceAlias='vEthernet (DualNet-Transit)'
+ if((Get-DualNetTransit '192.168.55.2').InterfaceIndex -ne 8){throw 'Hyper-V lookup failed'}
+ Assert-TransitRejected -VirtualBox
+ $matches=@($privateInterface,$privateInterface)
+ Assert-TransitRejected
+ $matches=@()
+ Assert-TransitRejected
+ 'VirtualBox and Hyper-V transit lookup tests passed'
+}
 $pf=Join-Path ([IO.Path]::GetTempPath()) ("DualNet-test-"+[guid]::NewGuid())
 $gw='192.168.55.2'
 $marker="$pf\DualNetHome\paused-v1.txt"

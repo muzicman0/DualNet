@@ -430,7 +430,7 @@ partial class Desktop:Form {
   Controls.Add(grid);
  }
  public Desktop(bool test=false){
-  Networks.LoadNames();testing=test;DoubleBuffered=true;Text="DualNet   /   Preview 0.5.3";BackColor=ice;ForeColor=ink;Font=new Font("Segoe UI",10);StartPosition=FormStartPosition.CenterScreen;
+  Networks.LoadNames();testing=test;DoubleBuffered=true;Text="DualNet   /   Preview 0.6.0";BackColor=ice;ForeColor=ink;Font=new Font("Segoe UI",10);StartPosition=FormStartPosition.CenterScreen;
   MinimumSize=new Size(960,605);var area=Screen.PrimaryScreen.WorkingArea;
   ClientSize=new Size(Math.Min(area.Width-55,1110),Math.Min(area.Height-85,805));
   yes=Badge(sea);no=Badge(gold);Icon=yes;

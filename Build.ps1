@@ -12,7 +12,7 @@ function Sign-ReleaseFile($file){
  if($LASTEXITCODE){throw "Signature check failed $file"}
 }
 $null=New-Item -ItemType Directory -Force -Path payload
-$files=@('DualNet.exe','Assistant.ps1','Connections.ps1','Devices.ps1','Pair.ps1','gateway.tpl','home.tpl','bootstrap.tpl','roam.tpl','peers.tpl','devices.tpl','pair.tpl','dualnet-policy.py','Guide.txt','lans.py','Subnets.ps1')
+$files=@('DualNet.exe','Assistant.ps1','Connections.ps1','Transit.ps1','Devices.ps1','Pair.ps1','gateway.tpl','home.tpl','bootstrap.tpl','roam.tpl','peers.tpl','devices.tpl','pair.tpl','dualnet-policy.py','Guide.txt','lans.py','Subnets.ps1')
 & $cc /nologo /optimize+ /platform:x64 /target:winexe /win32manifest:src\Desktop.manifest /win32icon:src\DualNet.ico /out:payload\DualNet.exe src\Desktop.cs src\Connections.cs src\Paths.cs src\Profile.cs src\Networks.cs
 if($LASTEXITCODE){throw 'Application build failed'}
 Sign-ReleaseFile 'payload\DualNet.exe'

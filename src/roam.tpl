@@ -1,5 +1,6 @@
 param([switch]$Test)
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\Transit.ps1"
 function Decide($others,$owned,$direct,$ready,$stable){
  if($others){
    if($owned){return 'Withdraw'}
@@ -36,7 +37,7 @@ while($true){
     $now=Get-Date
     $routes=@(Get-NetRoute -AddressFamily IPv4 -PolicyStore ActiveStore)
     if(!$routes.Count){throw 'No active routes'}
-    $nic=@(Get-NetIPAddress -AddressFamily IPv4 | Where-Object {$_.IPAddress -eq '@HOST@' -and $_.InterfaceAlias -eq 'vEthernet (DualNet-Transit)' -and $_.PrefixLength -eq 30})
+    $nic=@(Get-DualNetTransit $gw)
     $paths=@($routes|Where-Object {Overlaps $_.DestinationPrefix})
     $own=@($paths|Where-Object {$nic.Count -eq 1 -and $_.DestinationPrefix -eq '@LAN@' -and $_.NextHop -eq $gw -and $_.InterfaceIndex -eq $nic[0].InterfaceIndex -and $_.RouteMetric -eq 73 -and $_.ValidLifetime.TotalSeconds -le 305})
     if($own.Count -gt 1){throw 'Ambiguous transit routes'}

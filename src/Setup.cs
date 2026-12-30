@@ -12,10 +12,10 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 [assembly:AssemblyTitle("DualNet Setup")]
 [assembly:AssemblyProduct("DualNet")]
-[assembly:AssemblyVersion("0.5.3.0")]
+[assembly:AssemblyVersion("0.6.0.0")]
 class Setup:Form {
  const string key=@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\DualNet.Desktop";
- const string version="0.5.3";
+ const string version="0.6.0";
  const int ReopenDesktop=10, ReopenTray=11;
  static string pf=Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
  static string folder=Path.Combine(pf,"DualNet");
@@ -164,10 +164,10 @@ class Setup:Form {
    uninstall=remove;
    ClientSize=new Size(578,416);Text="DualNet Setup";Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);Font=new Font("Segoe UI",10);
    BackColor=Color.White;StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;
-   L("DUALNET     /     WINDOWS 11 PRO     •     x64     /     "+version+" PREVIEW",28,25,9,true).ForeColor=accent;
+   L("DUALNET     /     WINDOWS 11     •     x64     /     "+version+" PREVIEW",28,25,9,true).ForeColor=accent;
    bool existing=Installed();
    heading=L(remove?"Remove DualNet Desktop":existing?"Update or repair DualNet":"Install DualNet Desktop",66,50,20,true);
-   body=L(remove?"Remove the app and Start menu shortcut. The gateway VM, background routing, SSH keys and network settings will remain.":"Keep two networks within reach. Install the dashboard, tray monitor and guided Hyper-V setup for all users of this PC.",128,83,11,false);
+   body=L(remove?"Remove the app and Start menu shortcut. The gateway VM, background routing, SSH keys and network settings will remain.":"Keep two networks within reach. Install the dashboard, tray monitor and gateway setup for all users of this PC.",128,83,11,false);
    details=L(remove?"To turn off routing too, follow the guide before uninstalling.":existing?"Setup closes DualNet after administrator approval and reopens it after the update if it was running. Save or discard any unsaved edits when prompted.":"The app installs in "+folder+".\n\nWindows will request administrator approval. Creating a VM and signing in to Tailscale are separate steps.",221,106,10,false);
    details.ForeColor=Color.FromArgb(72,94,116);
    cancel=new Button{Text="Cancel",Bounds=new Rectangle(247,345,110,43),FlatStyle=FlatStyle.Flat};
@@ -189,7 +189,7 @@ class Setup:Form {
    complete=true;
    heading.Text=uninstall?"Desktop removed":"DualNet is installed";
    body.Text=uninstall?"Your gateway and network configuration are unchanged.":"Open DualNet to review an existing configuration or set up the second network. You can also find it in Start.";
-   details.Text=uninstall?"Some files may be removed at the next restart.":"New gateways need Hyper-V, Windows OpenSSH and internet access. Keep your primary account connected in Windows.";
+   details.Text=uninstall?"Some files may be removed at the next restart.":"New gateways need Hyper-V or a prepared VirtualBox VM, plus Windows OpenSSH. Keep your primary account connected in Windows.";
    if(uninstall){
      using(var k=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run",true)){
        if(k!=null&&(k.GetValue("DualNetMonitor") as string)=="\""+app+"\" /tray")k.DeleteValue("DualNetMonitor",false);

@@ -1,5 +1,6 @@
 param([ValidateSet('List','Enable','Apply','Install','Monitor','Test')][string]$Mode)
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\Transit.ps1"
 $dir="$env:ProgramFiles\DualNetSubnets"
 $task='DualNet-Subnets-v1'
 $root=Join-Path $env:LOCALAPPDATA DualNet
@@ -48,11 +49,11 @@ if($Mode -eq 'Monitor'){
  while($true){
   try{
    $want=@(Get-Content "$PSScriptRoot\approved.txt"|Where-Object {$_})
-   $adapter=Get-NetAdapter -Name 'vEthernet (DualNet-Transit)'
+   $adapter=Get-DualNetTransit $gw
    $all=@(Get-NetRoute -AddressFamily IPv4 -PolicyStore ActiveStore | Where-Object DestinationPrefix -ne '0.0.0.0/0')
-   $own=@($all|Where-Object {$_.InterfaceIndex -eq $adapter.ifIndex -and $_.NextHop -eq $gw -and $_.RouteMetric -eq 76 -and $_.ValidLifetime.TotalSeconds -le 305})
+   $own=@($all|Where-Object {$_.InterfaceIndex -eq $adapter.InterfaceIndex -and $_.NextHop -eq $gw -and $_.RouteMetric -eq 76 -and $_.ValidLifetime.TotalSeconds -le 305})
    $direct=Find-NetRoute -RemoteIPAddress $gw | Where-Object DestinationPrefix
-   $ready=$direct.InterfaceIndex -eq $adapter.ifIndex -and $direct.NextHop -eq '0.0.0.0'
+   $ready=$direct.InterfaceIndex -eq $adapter.InterfaceIndex -and $direct.NextHop -eq '0.0.0.0'
    if($ready){& "$env:windir\System32\ping.exe" -n 1 -w 900 $gw | Out-Null;$ready=$LASTEXITCODE -eq 0}
    foreach($p in (@($want)+@($own|ForEach-Object DestinationPrefix)|Sort-Object -Unique)){
     CheckPrivate $p
@@ -61,7 +62,7 @@ if($Mode -eq 'Monitor'){
     if($p -notin $want -or $paths.Count -gt $ours.Count){
      if($ours.Count -eq 1){$ours[0] | Remove-NetRoute -Confirm:$false}
     }elseif($ready -and !$paths.Count){
-     $null=New-NetRoute -DestinationPrefix $p -InterfaceIndex $adapter.ifIndex -NextHop $gw -RouteMetric 76 -PolicyStore ActiveStore @lease
+     $null=New-NetRoute -DestinationPrefix $p -InterfaceIndex $adapter.InterfaceIndex -NextHop $gw -RouteMetric 76 -PolicyStore ActiveStore @lease
     }elseif($ready -and $ours.Count -eq 1 -and $ours[0].ValidLifetime.TotalSeconds -lt 180){$ours[0] | Set-NetRoute @lease}
    }
   }catch{$_.Exception.Message | Set-Content "$PSScriptRoot\last-error.txt"}
@@ -106,6 +107,7 @@ try {
    if((Test-Path $dir) -and !(Test-Path "$dir\managed-by-setup")){throw 'Existing subnet folder'}
    $null=New-Item -Type Directory -Force -Path $dir
    'DualNet' | Set-Content "$dir\managed-by-setup"
+   Copy-Item "$PSScriptRoot\Transit.ps1" "$dir\Transit.ps1" -Force
    Copy-Item $PSCommandPath "$dir\DeviceRoutes.ps1" -Force
    $gw | Set-Content "$dir\gateway.txt" -Encoding ascii
    $a=New-ScheduledTaskAction -Execute "$PSHOME\powershell.exe" -Argument ('-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "'+$dir+'\DeviceRoutes.ps1" Monitor')

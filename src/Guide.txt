@@ -1,4 +1,4 @@
-﻿DualNet Desktop 0.5.3 • Windows 11 Pro x64 preview
+﻿DualNet Desktop 0.6.0 • Windows 11 x64 preview
 
 Use this preview on a test PC before wider deployment. It assumes a single Windows operator and administrator account. The secondary gateway carries traffic for the whole host. Only connect networks whose administrators permit this arrangement.
 
@@ -20,6 +20,19 @@ Existing DualNet users
 Run Setup.exe normally. Setup closes idle DualNet desktops from version 0.4.4 onward. After a successful update, Setup reopens DualNet if it was running and restores its visible or tray-only state. For older versions, choose Exit app (keep routing) from the tray menu when prompted and click Retry. Open DualNet, review the detected secondary subnet, router, VM address and primary networks, then select Save and open. Existing keys, running tasks and the gateway are reused. Choose Menu > Use this app at sign-in to replace an older sign-in shortcut. Installing the desktop does not change the routing services.
 
 New installations
+VirtualBox gateway on Windows 11 Home or Pro x64
+
+1. In VirtualBox, create a dedicated Debian 13 amd64 VM. Use NAT for Adapter 1 and a dedicated host-only network for Adapter 2. Attach only this VM to that host-only network. Disable its DHCP server. Use NAT for the guest default route. Do not bridge either adapter to your physical LAN.
+2. Pick a private /30 that does not overlap local networks or either tailnet. For example, use 192.168.55.0/30 if it is unused. Set the VirtualBox host-only Windows adapter to 192.168.55.1 with mask 255.255.255.252 and no gateway or DNS. The Debian host-only interface uses 192.168.55.2/30 and no gateway or DNS. The Windows host needs the first usable address and Debian needs the second.
+3. Install Debian with the dualnet user, a blank root password to enable sudo for that user, SSH server, and standard system utilities. Find the guest host-only interface by comparing its MAC address with Adapter 2 in VirtualBox. Debian may call it enp0s8. Assign the static address temporarily using sudo ip addr add 192.168.55.2/30 dev enp0s8 and sudo ip link set enp0s8 up. Substitute the actual interface and address. DualNet bootstrap saves the transit configuration in /etc/network/interfaces.d/dualnet for the standard Debian ifupdown install.
+4. Confirm that the Debian VM can reach the internet through NAT. In Debian, run ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub and record the fingerprint. In Windows, sign into your primary Tailscale network and make sure the OpenSSH Client is installed.
+5. Run DualNet Setup. In Network setup, enter the secondary subnet, its router address, the Debian host-only address, and your primary subnets. Choose Use an existing VirtualBox Debian VM and select Start setup. Compare the SSH fingerprint with the VM console before accepting it. Follow the assistant to sign Debian into the secondary network and pair the restricted key.
+6. Test a destination on each tailnet. Disconnect and reconnect the secondary network. Confirm that Debian remains reachable over private SSH while its Tailscale connection is off. If you restart Windows, start the VM in VirtualBox before connecting the secondary network. DualNet leaves VirtualBox VM startup to you.
+
+This is a fresh setup path for a prepared VM. Existing Hyper-V installations can continue using the Hyper-V setup path. The VirtualBox path has simulated adapter coverage and still needs end-to-end testing on a Windows 11 Home host.
+
+Hyper-V gateway on Windows 11 Pro x64
+
 1. Sign into the primary Tailscale account on Windows. Enable Hyper-V including management tools, restart Windows, and check that OpenSSH Client and the Hyper-V Default Switch are present. Do not enable an exit node during setup.
 2. The secondary network needs a subnet router advertising at least one approved private IPv4 prefix that does not overlap a primary network. Its access rules must allow the guest. Use a router address inside that prefix for ping. Work means primary, Home means secondary. The profile supports a main LAN, up to 32 additional private subnets and individual secondary Tailscale machines. IPv6 and overlapping addresses are outside this preview.
 3. Run Setup.exe and open the app normally. Use the network address and prefix, for example 192.168.44.0/24 and router 192.168.44.1. The default transit address is for the private virtual link. If it conflicts, choose a free private /30 and enter its second usable address. Primary prefixes are optional dashboard indicators. Verify the detected list. Do not include credentials.

@@ -1,5 +1,6 @@
 param([ValidateSet('Status','PrimaryUp','PrimaryDown','SecondaryUp','SecondaryDown','Pause','Resume','Boot','Recover','Test')][string]$Mode='Status')
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\Transit.ps1"
 $pf=$env:ProgramFiles
 $root="$env:LOCALAPPDATA\DualNet"
 $marker="$pf\DualNetHome\paused-v1.txt"
@@ -13,10 +14,7 @@ function Owned($r,$gateway,$index,$kinds){
  return ($k -in $kinds -and (($k -in 'Devices','DevSSH') -eq ($r.DestinationPrefix -like '*/32')))
 }
 function Transit {
- $a=([ipaddress]$gw).GetAddressBytes();$a[3]--
- $nic=@(Get-NetIPAddress -IPAddress ([ipaddress]::new($a)).ToString() -PrefixLength 30)
- if($nic.Count -ne 1 -or $nic[0].InterfaceAlias -ne 'vEthernet (DualNet-Transit)'){throw 'Private link not found'}
- $nic[0]
+ Get-DualNetTransit $gw
 }
 function Manage($resume){
  $source=[IO.File]::ReadAllText("$pf\DualNetHome\RouteManager.ps1")
@@ -97,10 +95,12 @@ function Control($verb){
  if($LASTEXITCODE -or ($v -join '') -cne 'OK'){throw 'Gateway command failed. Check pairing and update the gateway helper.'}
 }
 function BootVM {
+ $privateLink=Transit
+ if($privateLink.InterfaceAlias -ne 'vEthernet (DualNet-Transit)'){throw 'Start Debian in VirtualBox, then retry Connect.'}
  $json="$pf\DualNetGateway\setup.json"
  if(Test-Path $json){$vm=Get-VM -Id ([guid](Get-Content $json -Raw | ConvertFrom-Json).VM)}
  else{
-  $alias=(Transit).InterfaceAlias
+  $alias=$privateLink.InterfaceAlias
   $switch=([regex]::Match($alias,'^vEthernet \((.+)\)$')).Groups[1].Value
   if(!$switch -or (Get-VMSwitch -Name $switch).SwitchType -ne 'Internal'){throw 'Check internal switch'}
   $vm=@(Get-VM | Where-Object {$switch -in $_.NetworkAdapters.SwitchName})
@@ -116,6 +116,7 @@ function SetConnection($Mode){
  if($secondary){
   $before=StateOf $true
   if($before -eq 'Unavailable' -and $up){
+    if((Transit).InterfaceAlias -ne 'vEthernet (DualNet-Transit)'){throw 'Start Debian in VirtualBox and check its private SSH connection.'}
     Admin Boot
     for($i=0;$i -lt 15 -and $before -eq 'Unavailable';$i++){Start-Sleep 2;$before=StateOf $true}
   }
@@ -163,6 +164,7 @@ try{
   'Boot'{BootVM;return}
   'Recover'{
    if((Test-Path $marker) -or (StateOf $true) -ne 'Unavailable'){throw 'Recovery skipped.'}
+   if((Transit).InterfaceAlias -ne 'vEthernet (DualNet-Transit)'){throw 'Start Debian in VirtualBox and check its private SSH connection.'}
    Admin Boot
    'Reconnecting';return
   }

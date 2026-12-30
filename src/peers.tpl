@@ -1,5 +1,6 @@
 param([switch]$Test)
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\Transit.ps1"
 function PeerNumber([string]$value){
     $addr=[ipaddress]::Parse($value)
     $b=$addr.GetAddressBytes()
@@ -23,8 +24,7 @@ $lease=@{ValidLifetime=[timespan]::FromMinutes(5);PreferredLifetime=[timespan]::
 while($true){
  try{
     $want=@(Get-Content "$PSScriptRoot\approved.tsv" | Where-Object {$_} | ForEach-Object { $ip=$_.Split([char]9)[1]; if(Allowed $ip){$ip} })
-    $nic=Get-NetIPAddress -IPAddress @HOST@ -AddressFamily IPv4
-    if($nic.InterfaceAlias -ne 'vEthernet (DualNet-Transit)' -or $nic.PrefixLength -ne 30){throw 'Check transit NIC'}
+    $nic=Get-DualNetTransit $gw
     $routes=Get-NetRoute -AddressFamily IPv4 -PolicyStore ActiveStore
     $via=Find-NetRoute -RemoteIPAddress $gw | Where-Object DestinationPrefix
     $ready=$via.InterfaceIndex -eq $nic.InterfaceIndex -and $via.NextHop -eq '0.0.0.0'
