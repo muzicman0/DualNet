@@ -101,3 +101,72 @@ try{
  if(($events -join ',') -ne 'Windows down,Windows up'){throw 'Unexpected primary sequence'}
  'Independent connection sequences and legacy helper preflight passed'
 }finally{if(Test-Path $marker){Remove-Item -LiteralPath $marker}}
+
+# At-home routing with simulated routes, routers and time.
+. "$PSScriptRoot\src\AtHome.ps1" Test
+$gw='192.168.55.2'
+$lan='192.168.22.0/24';$extra='10.40.0.0/16';$want=@($lan,$extra)
+$mac='AA-BB-CC-00-11-22'
+$clock=[datetime]'2026-01-01'
+$table=New-Object Collections.ArrayList
+function Get-Date {$script:clock}
+function NewRoute($prefix,$hop,$index,$m){[pscustomobject]@{DestinationPrefix=$prefix;NextHop=$hop;InterfaceIndex=$index;RouteMetric=$m;InterfaceMetric=20;ValidLifetime=[timespan]::FromMinutes(5)}}
+function Get-NetRoute($AddressFamily,$PolicyStore){@($table)}
+function New-NetRoute($DestinationPrefix,$InterfaceIndex,$NextHop,$RouteMetric,$PolicyStore,$ValidLifetime,$PreferredLifetime){$null=$table.Add((NewRoute $DestinationPrefix $NextHop $InterfaceIndex $RouteMetric))}
+function Remove-NetRoute($Confirm){process{$table.Remove($_)}}
+function Set-NetRoute($ValidLifetime,$PreferredLifetime){process{$_.ValidLifetime=$ValidLifetime}}
+function Remove-NetNeighbor($InterfaceIndex,$IPAddress,$Confirm,$ErrorAction){}
+function Get-NetNeighbor($InterfaceIndex,$IPAddress,$ErrorAction){if($script:answer){[pscustomobject]@{State='Reachable';LinkLayerAddress=$script:answer}}}
+function Ping1($ip){}
+function Tick($known,$seconds=5){$script:clock=$script:clock.AddSeconds($seconds);$script:text=Step $want $known;@($table | Where-Object RouteMetric -eq 77)}
+function Assert($ok,$what){if(!$ok){throw "At home: $what"}}
+$yes=@{"192.168.1.1 $mac"=$true}
+foreach($r in (NewRoute '0.0.0.0/0' '192.168.1.1' 5 0),(NewRoute '192.168.1.0/24' '0.0.0.0' 5 256),(NewRoute $lan $gw 8 73),(NewRoute $extra $gw 8 76),(NewRoute '100.90.12.3/32' $gw 8 75)){$null=$table.Add($r)}
+$answer=$mac
+Assert (!@(Tick @{}).Count) 'used an unknown router'
+$r=@(Tick $yes)
+Assert ($r.Count -eq 2 -and !($r | Where-Object {$_.NextHop -ne '192.168.1.1' -or $_.InterfaceIndex -ne 5})) 'did not use the home router'
+Assert ($text -like 'At home. 2 of 2 *') 'wrong status'
+# The installed managers' own checks must see these routes and yield.
+$roam=[IO.File]::ReadAllText("$PSScriptRoot\src\roam.tpl").Replace('@BITS@','24').Replace('@NUMBER@','3232241152')
+$tree=[Management.Automation.Language.Parser]::ParseInput($roam,[ref]$null,[ref]$null)
+foreach($f in $tree.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in 'Overlaps','Decide'},$true)){. ([scriptblock]::Create($f.Extent.Text))}
+$paths=@($table | Where-Object {Overlaps $_.DestinationPrefix})
+Assert ($paths.Count -eq 2 -and (Decide ($paths.Count -gt 1) $true $false $true $true) -eq 'Withdraw') 'main route would not yield'
+Assert ((Decide $true $false $false $true $true) -eq 'Overlap') 'main route would return at home'
+$null=$table.Remove(@($table | Where-Object RouteMetric -eq 73)[0])
+Assert (@(Tick $yes).Count -eq 2) 'changed when the other managers yielded'
+@($table | Where-Object RouteMetric -eq 77)[0].ValidLifetime=[timespan]::FromSeconds(100)
+Assert (!(Tick $yes | Where-Object {$_.ValidLifetime.TotalSeconds -lt 180})) 'lease not renewed'
+$answer=''
+Assert (@(Tick $yes).Count -eq 2) 'left after one missed answer'
+Assert (@(Tick $yes).Count -eq 2) 'left after two missed answers'
+Assert (!@(Tick $yes).Count) 'kept a silent router'
+$answer=$mac;Assert (@(Tick $yes).Count -eq 2) 'did not come back'
+$answer='';Assert (!@(Tick $yes 60).Count) 'trusted the old network after sleep'
+$answer=$mac;Assert (@(Tick $yes).Count -eq 2) 'did not recover after sleep'
+$answer='AA-BB-CC-99-99-99'
+Assert (!@(Tick $yes).Count) 'trusted a different router at the same address'
+Assert ($text -like 'Away from home*') 'wrong away status'
+$answer=$mac
+Assert (!@(Tick @{"192.168.1.1 $mac"=$false}).Count) 'ignored a no'
+Assert (!@(Tick @{}).Count) 'ignored Forget'
+Assert (@(Tick @{"192.168.9.1 $mac"=$true}).Count -eq 2) 'missed the same router on another address'
+$answer='00-00-5E-00-01-01'
+Assert (!@(Tick @{"192.168.9.1 $answer"=$true}).Count) 'accepted a virtual router address elsewhere'
+Assert (@(Tick @{"192.168.1.1 $answer"=$true}).Count -eq 2) 'rejected the exact virtual router'
+$answer=$mac
+# Directly connected, a Tailscale route, and an unapproved subnet are all left alone.
+$null=$table.Add((NewRoute $lan '0.0.0.0' 5 256));$null=$table.Add((NewRoute '10.40.3.0/24' '100.100.100.100' 9 0))
+Assert (!@(Tick $yes).Count) 'competed with another route'
+$table.RemoveAt($table.Count-1);$table.RemoveAt($table.Count-1)
+Assert (@(Tick $yes).Count -eq 2) 'did not resume'
+$want=@($lan);Assert (@(Tick $yes).Count -eq 1) 'kept a removed subnet'
+Assert (@($table | Where-Object RouteMetric -eq 75).Count -eq 1) 'touched device routes'
+$list=[IO.Path]::GetTempFileName()
+try{
+ Set-Content -LiteralPath $list -Value "yes 192.168.1.1 $mac","no 10.0.0.1 $mac","yes 1.1.1.1 $mac extra",'yes ; rm'
+ $k=ReadRouters $list
+ Assert ($k.Count -eq 2 -and $k["192.168.1.1 $mac"] -and !$k["10.0.0.1 $mac"]) 'misread the router list'
+}finally{Remove-Item -LiteralPath $list}
+'At-home routing, roaming, sleep and yielding passed'

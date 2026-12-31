@@ -1,0 +1,18 @@
+﻿<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize" ShowInTaskbar="False"
+        SizeToContent="WidthAndHeight" WindowStartupLocation="CenterOwner" UseLayoutRounding="True"
+        FontFamily="{DynamicResource Body}" FontSize="14" Foreground="{DynamicResource Text}">
+ <Border Margin="18" MinWidth="380" MaxWidth="540" CornerRadius="8" Background="{DynamicResource Pop}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
+  <Border.Effect><DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.3"/></Border.Effect>
+  <StackPanel>
+   <TextBlock x:Name="heading" Margin="24,22,24,10" FontFamily="{DynamicResource Display}" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap"/>
+   <ScrollViewer MaxHeight="380" VerticalScrollBarVisibility="Auto" Margin="24,0,12,22"><TextBlock x:Name="text" TextWrapping="Wrap" Margin="0,0,12,0" LineHeight="20"/></ScrollViewer>
+   <Border Background="{DynamicResource Bg}" CornerRadius="0,0,8,8" Padding="24,16">
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+     <Button x:Name="ok" Style="{DynamicResource Primary}" MinWidth="110"/>
+     <Button x:Name="cancel" MinWidth="110" Margin="8,0,0,0" IsCancel="True"/>
+    </StackPanel>
+   </Border>
+  </StackPanel>
+ </Border>
+</Window>

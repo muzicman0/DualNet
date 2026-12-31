@@ -108,13 +108,13 @@ function MaintenanceReport([string]$desktopVersion) {
        $lines+='Windows and Debian are running different Tailscale versions.'
      }
      $attention=$true
-     $lines+='The gateway responds but maintenance status is unavailable. Choose Menu > Update gateway helper.'
+     $lines+='The gateway responds but maintenance status is unavailable. Choose Settings > Update gateway helper.'
    }else{$lines+='Gateway maintenance status is unavailable. Check the VM and pairing.'}
  }else{
    $lines+="Gateway helper $($gateway.helperVersion)"
    if([version]$gateway.helperVersion -lt [version]$bundledHelperVersion){
      $attention=$true
-     $lines+='A newer helper is included with this desktop. Use Menu > Update gateway helper.'
+     $lines+='A newer helper is included with this desktop. Use Settings > Update gateway helper.'
    }elseif($gateway.helperVersion -ne $bundledHelperVersion){
      $lines+='The gateway helper is newer than the one bundled with this desktop.'
    }
@@ -163,7 +163,7 @@ function Native($verb){
 }
 function Control($verb){
  try{$v=& $ssh @opts $dest "connection-$verb" 2>$null}
- catch{throw 'Gateway command failed. Choose Menu > Update gateway helper, then retry.'}
+ catch{throw 'Gateway command failed. Choose Settings > Update gateway helper, then retry.'}
  if($LASTEXITCODE -or ($v -join '') -cne 'OK'){throw 'Gateway command failed. Check pairing and update the gateway helper.'}
 }
 function BootVM {

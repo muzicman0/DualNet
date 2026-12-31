@@ -59,6 +59,10 @@ function Routes {
    if(Test-Path "$env:ProgramFiles\DualNetHome\paused-v1.txt"){throw 'Reconnect the secondary network before repairing routing tasks.'}
    $null=Get-DualNetTransit $cfg[2]
  }
+ if($Action -eq 'StopRoutes'){
+   & "$PSScriptRoot\AtHome.ps1" Remove
+   if(Test-Path "$env:ProgramFiles\DualNetAtHome\AtHome.ps1"){throw 'Could not remove the at-home task'}
+ }
  foreach($kind in 'Home','Devices','Subnets'){
     if($kind -eq 'Subnets' -and $Action -ne 'StopRoutes'){continue}
     $d=Join-Path $env:ProgramFiles "DualNet$kind"

@@ -3,12 +3,6 @@ using System.IO;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
-using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Windows.Forms;
-using System.Threading;
-using Microsoft.Win32;
-using System.Diagnostics;
 
 class Paths {
  [StructLayout(LayoutKind.Explicit, Size=28)]
@@ -43,8 +37,19 @@ class Paths {
   string p=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"DualNetHome","status.txt");
   try{return File.ReadAllText(p).Trim();}catch{return "No manager status available";}
  }
+ // The optional task that uses the home router instead of the gateway while at home.
+ static readonly string atHome=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"DualNetAtHome");
+ internal static bool RouterAtHome{get{return File.Exists(Path.Combine(atHome,"AtHome.ps1"));}}
+ // Its last message, or "" when it has stopped reporting.
+ internal static string AtHomeLog(){
+  try{
+   var a=File.ReadAllText(Path.Combine(atHome,"status.txt")).Trim().Split(new[]{' '},2);
+   return Math.Abs((DateTime.Now-DateTime.Parse(a[0],System.Globalization.CultureInfo.InvariantCulture)).TotalSeconds)<90?a[1]:"";
+  }catch{return "";}
+ }
  internal static string Report(){
   string result=DateTime.Now.ToString("s")+Environment.NewLine+Log();
+  if(RouterAtHome)result+="\r\nAt-home routing: "+(AtHomeLog()==""?"not reporting":AtHomeLog());
   foreach(string ip in System.Linq.Enumerable.Concat(new[]{Profile.Probe,Profile.Gateway},work)){
     try{result+="\r\n"+ip+"  "+Best(ip);}catch(Exception e){result+="\r\n"+e.Message;}
   }

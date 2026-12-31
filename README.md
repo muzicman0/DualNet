@@ -6,9 +6,11 @@ DualNet lets Windows apps use two Tailscale networks at the same time. The nativ
 
 ## What you can do
 
-- Name both networks and connect or disconnect either one from the dashboard or tray.
+- Name both networks and connect or disconnect either one from the Overview page or tray.
 - View configured subnets and route status for each network.
-- Allow selected TCP and UDP ports for individual secondary devices. Shared devices appear in the same table.
+- Recognize your home router and show when you're at home instead of reporting the networks as offline.
+- Optionally let your home router carry the secondary subnets while you're at home, and return to the gateway VM when you leave.
+- Allow selected TCP and UDP ports for individual secondary devices. Shared devices appear in the same list.
 - Disconnect the secondary tailnet while keeping the Debian VM available on its private management link. The secondary connection stays off across reboots until you reconnect.
 - Update the Windows app and resume where you left it. If Setup closed a visible dashboard or a tray-only instance, it reopens in the same mode after a successful update.
 
@@ -21,7 +23,7 @@ DualNet lets Windows apps use two Tailscale networks at the same time. The nativ
 
 ## Maintenance status
 
-**Menu > Maintenance status** compares the Windows and Debian Tailscale versions, checks for available updates, and reports gateway reboot signals. The DualNet tray icon turns purple when maintenance needs attention. Run **Update gateway helper** once if the gateway uses an older helper. The Debian check reads cached APT lists.
+**Settings > Updates and maintenance** compares the Windows and Debian Tailscale versions, checks for available updates, and reports gateway reboot signals. The DualNet tray icon turns purple when maintenance needs attention. Run **Update gateway helper** once if the gateway uses an older helper. The Debian check reads cached APT lists.
 
 ## Install or upgrade
 
@@ -29,7 +31,7 @@ For a new install, sign in to your primary tailnet in Windows, build the install
 
 For VirtualBox, prepare Debian with NAT and a dedicated host-only adapter, then choose **Use an existing VirtualBox Debian VM** in Network setup. Start the VM manually before connecting. This path has simulated test coverage and awaits an end-to-end test on Windows 11 Home. See the [VirtualBox instructions](src/Guide.txt).
 
-For an existing install, choose **Update / repair** in Setup. If you are upgrading from 0.4.x, open **Menu → Update gateway helper** once to enable the restricted connection commands. Installations with the updated helper can keep using it.
+For an existing install, choose **Update / repair** in Setup. If you are upgrading from 0.4.x, open **Settings > Update gateway helper** once to enable the restricted connection commands. Installations with the updated helper can keep using it.
 
 Disconnecting a tailnet can interrupt active SSH tunnels or other sessions. If you are directly attached to a local LAN, its devices may remain reachable with the corresponding tailnet disconnected.
 
@@ -55,6 +57,6 @@ python GatewayTests.py
 (Start-Process .\Setup.exe -ArgumentList /verify -Wait -PassThru).ExitCode
 ~~~
 
-These checks render sample templates, simulate routing and connection changes, and extract the installer payload to verify it without installing. On the existing installation, the 0.5 series was also tested by disconnecting and reconnecting each tailnet independently and rebooting Windows with the secondary tailnet disconnected.
+These checks render sample templates, simulate routing, at-home and connection changes, and extract the installer payload to verify it without installing. On the existing installation, the 0.5 series was also tested by disconnecting and reconnecting each tailnet independently and rebooting Windows with the secondary tailnet disconnected.
 
 The preview still needs broader testing on a clean Windows machine, including provisioning and removal, Wi-Fi and Ethernet transitions, and a signed build on a second machine.
