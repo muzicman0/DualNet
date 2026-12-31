@@ -42,7 +42,7 @@ class SubnetItem:Item {
 class NetworkItem:Item {
  static readonly string[] tints={"#3B6FD4","#0F8A6D","#8A56C9","#C2571A","#B83A6B","#4F7A1E"};
  readonly int index;
- string name,edit,status="Checking...",tone="busy",result="";bool can;
+ string name,edit,status="Checking...",tone="busy",result="";bool can,expanded;
  internal string State="Checking";
  internal bool Local; // At home, with every listed subnet reached through the home router.
  string detail="";
@@ -65,7 +65,7 @@ class NetworkItem:Item {
  public string TestResult{get{return result;}set{Set(ref result,value);}}
  public bool CanTest{get{return !IsPrimary;}}
  public bool CanToggle{get{return can;}set{Set(ref can,value);}}
- public bool Expanded{get;set;}
+ public bool Expanded{get{return expanded;}set{Set(ref expanded,value);}}
  public bool IsOn{get{return Desktop.CanDisconnect(State)||State=="Connecting";}}
  public ObservableCollection<RouteItem> Routes{get;private set;}
  public ObservableCollection<SubnetItem> Subnets{get;private set;}
