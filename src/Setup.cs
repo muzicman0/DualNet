@@ -92,12 +92,16 @@ class Setup:Form {
    }
    return null;
  }
+ // Uninstalling from the installed copy leaves that copy, renamed, until Windows restarts.
+ internal static bool Leftover(string path){
+   return !File.Exists(path)&&Directory.EnumerateFileSystemEntries(path).All(f=>System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(f),"^Removing-[0-9a-f]{32}\\.exe$"));
+ }
  static int Commit(bool remove){
    if(!admin)throw new Exception("Windows administrator approval is required.");
    Safe(folder);Safe(link);
    bool prior=Installed();
    int relaunch=0;
-   if(!prior&&(Directory.Exists(folder)||File.Exists(link)||remove))throw new Exception("DualNet is not registered or another application owns the destination. No change made.");
+   if(!prior&&(Directory.Exists(folder)&&(remove||!Leftover(folder))||File.Exists(link)||remove))throw new Exception("DualNet is not registered or another application owns the destination. No change made.");
    if(prior){
     foreach(var n in files)Safe(Path.Combine(folder,n));
     while(true){

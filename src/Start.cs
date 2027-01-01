@@ -14,8 +14,8 @@ class Start {
  static readonly string progress=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),@"DualNetGateway\progress.txt");
  readonly Window w=Theme.Window("Start");
  readonly DispatcherTimer timer=new DispatcherTimer(),clock=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
- readonly TextBlock heading,intro,step,error,elapsed,consent,routerLabel;readonly Button ok,other,manual;
- readonly ProgressBar bar;readonly StackPanel subnets,stages;readonly Grid specs;readonly ToggleButton atHome;readonly TextBox router,primary;
+ readonly TextBlock heading,intro,step,error,elapsed,consent;readonly Button ok,other,manual;
+ readonly ProgressBar bar;readonly StackPanel subnets,stages;readonly Grid specs;readonly ToggleButton atHome;readonly TextBox primary;
  const string signTitle="Sign in to the other network";
  const string signIn="Your browser opens the Tailscale sign-in page. Use the account for the network you want to add, not the one Windows uses. A private browser window helps if you're already signed in.";
  Action next,second,tick;
@@ -24,7 +24,6 @@ class Start {
  DateTime clockStart;
  // Each subnet the other network offers, with its switch. The first one that is on becomes the main subnet.
  readonly List<KeyValuePair<string,ToggleButton>> offered=new List<KeyValuePair<string,ToggleButton>>();
- string main="";
  // Where each part begins, in the percentages that Gateway.ps1 reports.
  static readonly int[] starts={0,43,55,60,65};
  static readonly string[] parts={"Download Debian","Prepare the disk","Create the virtual machine","Start it for the first time","Install Tailscale"};
@@ -42,7 +41,7 @@ class Start {
   heading=(TextBlock)f("heading");intro=(TextBlock)f("intro");step=(TextBlock)f("step");error=(TextBlock)f("error");
   ok=(Button)f("ok");other=(Button)f("other");manual=(Button)f("manual");bar=(ProgressBar)f("bar");
   subnets=(StackPanel)f("subnets");stages=(StackPanel)f("stages");specs=(Grid)f("specRows");atHome=(ToggleButton)f("atHome");
-  elapsed=(TextBlock)f("elapsed");consent=(TextBlock)f("consent");routerLabel=(TextBlock)f("routerLabel");router=(TextBox)f("router");primary=(TextBox)f("primary");
+  elapsed=(TextBlock)f("elapsed");consent=(TextBlock)f("consent");primary=(TextBox)f("primary");
   ok.Click+=delegate{if(next!=null)next();};other.Click+=delegate{if(second!=null)second();};
   manual.Click+=delegate{Manual=true;w.Close();};
   clock.Tick+=delegate{var t=DateTime.UtcNow-clockStart;elapsed.Text=(int)t.TotalMinutes+":"+t.Seconds.ToString("00");};
@@ -74,7 +73,7 @@ class Start {
  void Specs(Dictionary<string,string> v){
   string free=Size(Value(v,"free")),memory=Size(Value(v,"memory"));
   string[,] rows={{"Memory","1 GB, reserved while it runs",memory==""?"":"This PC has "+memory},{"Disk space","12 GB during setup, then about 2 GB",free==""?"":free+" free"},
-   {"Processor","1 virtual processor",""},{"Download","About 250 MB",""},{"Startup","Runs in the background and starts with Windows",""}};
+   {"Processor","1 virtual processor",""},{"Download","About 250 MB",""},{"Startup","The VM starts with Windows. The app opens in the tray when you sign in.",""}};
   specs.Children.Clear();specs.RowDefinitions.Clear();
   for(int i=0;i<rows.GetLength(0);i++){
    specs.RowDefinitions.Add(new RowDefinition());
@@ -228,13 +227,13 @@ class Start {
   Page("Choose subnets","Signed in to "+v["tailnet"]+". Turn on the subnets you want to reach through it. You can change them and add single devices later.","Finish",Finish,"",null);Asks();
   ok.IsEnabled=true;
   if(primary.Text=="")primary.Text=Profile.Discover();
-  offered.Clear();subnets.Children.Clear();main="";
+  offered.Clear();subnets.Children.Clear();
   ToggleButton likely=null;
   foreach(string cidr in v["subnets"].Split(',')){
    string path;
    try{Profile.Range(cidr);path=Networks.Route(cidr);}catch{continue;} // Not a private subnet DualNet can use.
    string note=path=="Local path"?"This PC is on this network now":path=="Other path"?"Windows already has another route to it":"";
-   var box=new ToggleButton();box.SetResourceReference(FrameworkElement.StyleProperty,"Switch");AutomationProperties.SetName(box,cidr);box.Click+=delegate{Main();};
+   var box=new ToggleButton();box.SetResourceReference(FrameworkElement.StyleProperty,"Switch");AutomationProperties.SetName(box,cidr);box.Click+=delegate{ok.IsEnabled=Chosen().Count>0;};
    var text=new StackPanel{VerticalAlignment=VerticalAlignment.Center};text.Children.Add(Line(cidr,""));text.Children.Add(Line(note,"Muted"));
    var row=new DockPanel{MinHeight=36,Margin=new Thickness(0,1,0,1)};DockPanel.SetDock(box,Dock.Right);row.Children.Add(box);row.Children.Add(text);
    subnets.Children.Add(row);offered.Add(new KeyValuePair<string,ToggleButton>(cidr,box));
@@ -242,19 +241,13 @@ class Start {
   }
   if(likely==null&&offered.Count>0)likely=offered[0].Value;
   if(likely!=null)likely.IsChecked=true;else Fail("This network offers no private subnet that DualNet can use.");
-  Main();
+  ok.IsEnabled=Chosen().Count>0;
   See((UIElement)w.FindName("choose"),true);
  }
  List<string> Chosen(){return offered.Where(o=>o.Value.IsChecked==true).Select(o=>o.Key).ToList();}
  string[] Listed(){return primary.Text.Split(new[]{',',' ',';','\r','\n'},StringSplitOptions.RemoveEmptyEntries);}
  static bool Crosses(string cidr,IEnumerable<string> others){
   try{var r=Profile.Range(cidr);return others.Select(Profile.Range).Any(q=>q[0]<=r[1]&&r[0]<=q[1]);}catch{return false;}
- }
- void Main(){
-  string now=Chosen().FirstOrDefault()??"";
-  ok.IsEnabled=now!="";
-  if(now==main)return;
-  main=now;router.Text=First(now);routerLabel.Text=now==""?"Router":"Router on "+now;
  }
  void Finish(){
   var chosen=Chosen();
@@ -263,9 +256,9 @@ class Start {
    if(chosen.Count>33)throw new Exception("Choose up to 33 subnets.");
    for(int i=0;i<chosen.Count;i++){
     string clash=chosen.Take(i).Concat(Listed()).FirstOrDefault(c=>Crosses(chosen[i],new[]{c}));
-    if(clash!=null)throw new Exception(chosen[i]+" overlaps "+clash+(chosen.Contains(clash)?". Turn one of them off.":" on your main network. Turn it off to continue."));
+    if(clash!=null)throw new Exception(chosen[i]+" overlaps "+clash+(chosen.Contains(clash)?". Turn one of them off.":", which you already reach through the Tailscale app. Turn it off to continue."));
    }
-   Profile.Set(chosen[0],router.Text.Trim(),gate,address,"",string.Join(",",Listed()));
+   Profile.Set(chosen[0],First(chosen[0]),gate,address,"",string.Join(",",Listed()));
    Profile.Save();
   }catch(Exception e){Fail(e.Message);return;}
   var form=(UIElement)w.FindName("choose");

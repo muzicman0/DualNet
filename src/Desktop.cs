@@ -229,12 +229,12 @@ partial class Desktop {
   if(pinging)return;
   try{
    bool home=place.Direct(Profile.Probe)!=null;
-   if(!home&&!Paths.Managed(Paths.Best(Profile.Probe))){n.TestResult="Its router isn't reached through DualNet right now.";return;}
+   if(!home&&!Paths.Managed(Paths.Best(Profile.Probe))){n.TestResult="This network isn't reached through DualNet right now.";return;}
    pinging=true;n.TestResult="Testing...";
    var p=new Ping();
    p.PingCompleted+=delegate(object o,PingCompletedEventArgs e){
     pinging=false;
-    n.TestResult=e.Error==null&&!e.Cancelled&&e.Reply!=null&&e.Reply.Status==IPStatus.Success?"Router replied in "+e.Reply.RoundtripTime+" ms"+(home?" over your home network":""):"The router didn't reply";
+    n.TestResult=e.Error==null&&!e.Cancelled&&e.Reply!=null&&e.Reply.Status==IPStatus.Success?Profile.Probe+" replied in "+e.Reply.RoundtripTime+" ms"+(home?" over your home network":""):"No reply from "+Profile.Probe+(Profile.OneClick?". It may ignore pings. You can test another address in Settings > Network setup.":"");
     p.Dispose();
    };
    p.SendAsync(Profile.Probe,3000,null);
@@ -273,9 +273,7 @@ partial class Desktop {
    startup.IsChecked=old!=null&&old.IndexOf(exe,StringComparison.OrdinalIgnoreCase)>=0;
   }}catch{startup.IsEnabled=false;}
   startup.Click+=delegate{
-   try{using(var key=Registry.CurrentUser.CreateSubKey(run)){
-    if(startup.IsChecked==true)key.SetValue("DualNetMonitor","\""+exe+"\" /tray");else key.DeleteValue("DualNetMonitor",false);
-   }}catch{startup.IsChecked=!startup.IsChecked;Alert("Windows didn't allow the sign-in setting to change.",true);}
+   try{AtSignIn(startup.IsChecked==true);}catch{startup.IsChecked=!startup.IsChecked;Alert("Windows didn't allow the sign-in setting to change.",true);}
   };
   OnClick("maintenance",delegate{if(testing)return;wantDetails=true;State();CheckLinks();});
   OnClick("upgrade",delegate{if(!testing&&!busy&&!Dirty)Execute("Upgrade",null);});
@@ -397,6 +395,11 @@ partial class Desktop {
   };
   LoadSubnets(null);Poll();
  }
+ static void AtSignIn(bool on){
+  using(var key=Registry.CurrentUser.CreateSubKey(run)){
+   if(on)key.SetValue("DualNetMonitor","\""+exe+"\" /tray");else key.DeleteValue("DualNetMonitor",false);
+  }
+ }
  bool started;
  void Start(bool hidden){
   var handle=new WindowInteropHelper(window).EnsureHandle(); // Setup needs a window to talk to even in tray mode.
@@ -415,7 +418,10 @@ partial class Desktop {
    if(!first){if(!args.Contains("/tray")){AllowSetForegroundWindow(-1);show.Set();}return;}
    var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
    Theme.Start();
-   if(!Profile.Load()||!Profile.Ready||args.Contains("/setup")){if(!Wizard.Show(null))return;}
+   bool fresh=!Profile.Load()||!Profile.Ready;
+   if((fresh||args.Contains("/setup"))&&!Wizard.Show(null))return;
+   // On by default, but only the first time, so a later choice in Settings stays.
+   if(fresh)try{AtSignIn(true);}catch{}
    var desktop=new Desktop();
    app.DispatcherUnhandledException+=delegate(object o,DispatcherUnhandledExceptionEventArgs e){e.Handled=true;desktop.Alert(e.Exception.Message,true);};
    app.SessionEnding+=delegate{desktop.closing=true;};

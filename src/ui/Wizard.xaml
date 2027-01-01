@@ -13,14 +13,14 @@
   <Grid>
    <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
    <StackPanel><TextBlock Text="Secondary subnet" Margin="0,0,0,6"/><TextBox x:Name="subnet" Tag="192.168.44.0/24" AutomationProperties.Name="Secondary subnet"/></StackPanel>
-   <StackPanel Grid.Column="2"><TextBlock Text="Its router" Margin="0,0,0,6"/><TextBox x:Name="router" Tag="192.168.44.1" AutomationProperties.Name="Router on the secondary subnet"/></StackPanel>
+   <StackPanel Grid.Column="2"><TextBlock x:Name="routerLabel" Text="Its router" Margin="0,0,0,6"/><TextBox x:Name="router" Tag="192.168.44.1" AutomationProperties.Name="Router on the secondary subnet"/></StackPanel>
   </Grid>
   <TextBlock Text="Gateway VM address" Margin="0,16,0,6"/>
   <TextBox x:Name="gateway" AutomationProperties.Name="Gateway VM address"/>
   <TextBlock Style="{DynamicResource Muted}" Margin="0,5,0,0" Text="The private link between Windows and the VM. Keep the default unless it conflicts."/>
-  <TextBlock Text="Primary subnets (optional)" Margin="0,16,0,6"/>
-  <TextBox x:Name="primary" TextWrapping="Wrap" MaxHeight="90" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Primary subnets"/>
-  <TextBlock Style="{DynamicResource Muted}" Margin="0,5,0,0" Text="Separate with commas. They must not overlap the secondary subnet."/>
+  <TextBlock Text="Already reached through the Tailscale app (optional)" Margin="0,16,0,6"/>
+  <TextBox x:Name="primary" TextWrapping="Wrap" MaxHeight="90" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Subnets already reached through the Tailscale app"/>
+  <TextBlock Style="{DynamicResource Muted}" Margin="0,5,0,0" Text="Subnets from the account signed in to Tailscale on Windows. Separate with commas. They must not overlap the secondary subnet."/>
   <TextBlock x:Name="error" Foreground="{DynamicResource Bad}" TextWrapping="Wrap" Margin="0,14,0,0" Visibility="Collapsed"/>
   <DockPanel Margin="0,24,0,0" LastChildFill="False">
    <Button x:Name="guide" Content="User guide"/>

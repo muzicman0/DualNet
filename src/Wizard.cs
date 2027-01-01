@@ -23,6 +23,11 @@ static class Wizard {
   subnet.Text=Profile.Home;router.Text=Profile.Probe;gateway.Text=Profile.Gateway;
   primary.Text=Profile.Work.Length==0?Profile.Discover():string.Join(", ",Profile.Work);
   foreach(var b in new[]{subnet,router,gateway})b.IsReadOnly=locked&&Profile.Home!="";
+  // A one-click gateway lets this PC ping the whole subnet. A manual one only allows its router.
+  if(Profile.OneClick){
+   router.IsReadOnly=false;((TextBlock)w.FindName("routerLabel")).Text="Address to test";
+   System.Windows.Automation.AutomationProperties.SetName(router,"Address to test on the secondary subnet");
+  }
   ((UIElement)w.FindName("providerRow")).Visibility=locked?Visibility.Collapsed:Visibility.Visible;
   resume.Visibility=locked?Visibility.Visible:Visibility.Collapsed;
   ok.Content=locked?"Save":"Start setup";

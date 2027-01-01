@@ -20,6 +20,8 @@ class Profile {
  static string PF=Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
  static string script=Path.Combine(PF,@"DualNetHome\RouteManager.ps1");
  internal static bool Paired{get{return File.Exists(Path.Combine(Root,@"Key\paired"));}}
+ // One-click setup made the gateway, rather than a person following the guide.
+ internal static bool OneClick{get{try{return Regex.IsMatch(File.ReadAllText(Path.Combine(PF,@"DualNetGateway\setup.json")),"\"Kind\":\\s*\"cloud\"");}catch{return false;}}}
  internal static bool Ready{get{return Paired&&File.Exists(script);}}
  static uint Num(string s){
   IPAddress ip;if(!IPAddress.TryParse(s,out ip)||ip.ToString()!=s||ip.GetAddressBytes().Length!=4)throw new Exception("Use dotted IPv4 addresses.");
@@ -35,7 +37,7 @@ class Profile {
  }
  internal static void Set(string home,string router,string transit,string self,string special,string primary){
   var range=Range(home);uint p=Num(router),g=Num(transit);
-  if(p<=range[0]||p>=range[1])throw new Exception("Router must be a host on the secondary subnet.");
+  if(p<=range[0]||p>=range[1])throw new Exception("The router or test address must be inside "+home+".");
   if((g&3)!=2)throw new Exception("The transit VM must have the second usable address of a /30.");
   var t=Range(Str(g-2)+"/30");
   if(range[0]<=t[1]&&range[1]>=t[0])throw new Exception("Choose a separate transit network.");

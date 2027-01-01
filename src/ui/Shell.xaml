@@ -60,9 +60,9 @@
               <Ellipse Style="{DynamicResource Dot}" Tag="{Binding Tone}" HorizontalAlignment="Left"/><TextBlock Grid.Column="1" Text="{Binding Cidr}"/><TextBlock Grid.Column="2" Text="{Binding Status}" Style="{DynamicResource Muted}" FontSize="13"/>
              </Grid>
             </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
-            <StackPanel Orientation="Horizontal" Margin="0,10,0,0" Visibility="{Binding CanTest,Converter={StaticResource Show}}">
-             <Button Tag="Ping" Content="Test connection"/><TextBlock Text="{Binding TestResult}" Style="{DynamicResource Muted}" FontSize="13" VerticalAlignment="Center" Margin="12,0,0,0"/>
-            </StackPanel>
+            <DockPanel Margin="0,10,0,0" Visibility="{Binding CanTest,Converter={StaticResource Show}}">
+             <Button Tag="Ping" Content="Test connection" VerticalAlignment="Center"/><TextBlock Text="{Binding TestResult}" Style="{DynamicResource Muted}" FontSize="13" VerticalAlignment="Center" Margin="12,0,0,0"/>
+            </DockPanel>
            </StackPanel>
           </Border>
          </StackPanel>
