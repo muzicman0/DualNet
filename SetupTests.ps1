@@ -129,6 +129,62 @@ try{
  Assert ($out -eq 'signedOut=True' -and ($sent -join '') -match '"confirm":"Client lab"' -and !(Get-Content "$user\routes.next")) 'remove'
 }finally{Remove-Item -LiteralPath $temp -Recurse -Force}
 
+# Full removal, with Windows replaced by lists.
+. "$PSScriptRoot\src\Remove.ps1" Library
+$temp=Join-Path ([IO.Path]::GetTempPath()) ('DualNetTest-'+[guid]::NewGuid().ToString('N'))
+try{
+ $pf=$temp;$root="$pf\DualNetGateway"
+ $vmId=[guid]::NewGuid();$switchId=[guid]::NewGuid()
+ $did=New-Object Collections.ArrayList
+ function Get-Service($Name){[pscustomobject]@{Status=$service}}
+ function Get-ScheduledTask {$tasks}
+ function Get-VM {$vms}
+ function Get-VMSwitch {$switches}
+ function Get-NetRoute($AddressFamily,$PolicyStore){$live}
+ function Remove-NetRoute {param([Parameter(ValueFromPipeline)]$Route,[switch]$Confirm)process{$null=$did.Add("route $($Route.DestinationPrefix)")}}
+ function Stop-ScheduledTask($InputObject){}
+ function Unregister-ScheduledTask($InputObject,[switch]$Confirm){$null=$did.Add("task $($InputObject.TaskName)");$script:tasks=@($tasks | Where-Object TaskName -ne $InputObject.TaskName)}
+ function Stop-VM($VM,[switch]$TurnOff,[switch]$Force){$null=$did.Add("stop $($VM.Name)")}
+ function Remove-VM($VM,[switch]$Force){$null=$did.Add("vm $($VM.Name)")}
+ function Remove-VMSwitch($VMSwitch,[switch]$Force){$null=$did.Add("switch $($VMSwitch.Name)")}
+ function NewVM($name,$id,$disk,$net){[pscustomobject]@{Name=$name;Id=$id;State='Running';HardDrives=@([pscustomobject]@{Path=$disk});NetworkAdapters=@([pscustomobject]@{SwitchId=$net})}}
+ function NewTask($kind,$folder){[pscustomobject]@{TaskName="DualNet-$kind-v1";TaskPath='\';Actions=[pscustomobject]@{Arguments="-File `"$folder\x.ps1`" Monitor"}}}
+ function Fresh {
+  if(Test-Path $pf){Remove-Item -LiteralPath $pf -Recurse -Force}
+  foreach($d in 'DualNet','DualNetAtHome','DualNetHome','DualNetGateway\vm','DualNetGateway\admin','Other'){$null=New-Item -ItemType Directory "$pf\$d";'x' | Set-Content "$pf\$d\file.txt"}
+  foreach($d in 'AtHome','Home'){'DualNet' | Set-Content "$pf\DualNet$d\managed-by-setup"}
+  @{Kind='cloud';VM="$vmId";Switch="$switchId";Gate='172.29.239.2';Stage='Ready'} | ConvertTo-Json | Set-Content "$root\setup.json"
+  $script:service='Running'
+  $script:tasks=@((NewTask AtHome "$pf\DualNetAtHome"),(NewTask Home "$pf\DualNetHome"),[pscustomobject]@{TaskName='Backup';TaskPath='\';Actions=$null})
+  $script:vms=@((NewVM 'DualNet-Gateway' $vmId "$root\vm\gateway.vhdx" $switchId),(NewVM 'Lab' ([guid]::NewGuid()) 'D:\lab.vhdx' ([guid]::NewGuid())))
+  $script:switches=@([pscustomobject]@{Name='DualNet-Transit';Id=$switchId},[pscustomobject]@{Name='Lab';Id=[guid]::NewGuid()})
+  $script:live=@((Route '10.1.0.0/16' '10.9.9.1' 3 77 290),(Route '10.2.0.0/16' '10.9.9.1' 3 77 9999999),(Route '10.3.0.0/16' '10.9.9.1' 3 5 290))
+  $did.Clear()
+ }
+ function Route($p,$hop,$i,$m,$s){[pscustomobject]@{DestinationPrefix=$p;NextHop=$hop;InterfaceIndex=$i;RouteMetric=$m;ValidLifetime=[timespan]::FromSeconds($s)}}
+ function Untouched([string]$what){
+  $why='';try{RemoveAll}catch{$why=$_.Exception.Message}
+  Assert ($why -and !$did.Count -and (Test-Path "$root\vm\file.txt") -and (Test-Path "$pf\DualNetHome\file.txt")) $what
+  $why
+ }
+ Fresh;RemoveAll
+ Assert (($did -join ', ') -eq 'task DualNet-AtHome-v1, task DualNet-Home-v1, route 10.1.0.0/16, stop DualNet-Gateway, vm DualNet-Gateway, switch DualNet-Transit') 'everything recorded is removed, and nothing else'
+ Assert (((Get-ChildItem $pf).Name -join ' ') -eq 'DualNet Other') 'only the gateway folders go'
+ $did.Clear();RemoveAll;Assert (!$did.Count) 'a second run finds nothing'
+ Fresh;$vms=@($vms[1]);$switches=@($switches[1]);$tasks=@($tasks[2]);RemoveAll
+ Assert (!($did -match 'vm|switch|task') -and !(Test-Path $root)) 'an interrupted removal can finish'
+ Fresh;'{"Kind":"manual"}' | Set-Content "$root\setup.json";Assert ((Untouched 'manual gateway') -like '*by hand*') 'manual gateway message'
+ Fresh;Remove-Item "$root\setup.json";Assert ((Untouched 'gateway without a record') -like '*by hand*') 'unrecorded gateway message'
+ Fresh;Remove-Item "$pf\DualNetHome\managed-by-setup";$null=Untouched 'unmarked folder'
+ Fresh;$tasks[1]=NewTask Home 'C:\Elsewhere';$null=Untouched 'another program owns the task'
+ Fresh;$service='Stopped';$null=Untouched 'Hyper-V is off'
+ Fresh;$vms+=NewVM 'Copy' ([guid]::NewGuid()) "$root\vm\copy.vhdx" ([guid]::NewGuid());Assert ((Untouched 'another VM uses the folder') -like '*Copy*') 'names the other VM'
+ Fresh;$vms+=NewVM 'Guest' ([guid]::NewGuid()) 'D:\g.vhdx' $switchId;$null=Untouched 'another VM uses the switch'
+ Fresh;Remove-Item -LiteralPath "$pf\DualNetHome" -Recurse;$null=New-Item -ItemType Junction "$pf\DualNetHome" -Target "$pf\Other"
+ $why='';try{RemoveAll}catch{$why=$_.Exception.Message};Assert ($why -like '*redirected*' -and !$did.Count -and (Test-Path "$pf\Other\file.txt")) 'redirected folder'
+ [IO.Directory]::Delete("$pf\DualNetHome")
+}finally{if(Test-Path $temp){Remove-Item -LiteralPath $temp -Recurse -Force}}
+
 $version=[regex]::Match([IO.File]::ReadAllText("$PSScriptRoot\src\gateway.py"),"(?m)^VERSION = '([\d.]+)'").Groups[1].Value
 Assert ($version -and [IO.File]::ReadAllText("$PSScriptRoot\src\Connections.ps1").Contains("`$bundledGatewayVersion='$version'")) 'bundled gateway version matches'
 'Setup tests passed.'

@@ -83,7 +83,7 @@ Refresh after a network change. Closing the window hides it. Exit app stops only
 To stop only the route tasks created by this preview, before uninstall run this command in an administrator Windows PowerShell window:
 & "$env:ProgramFiles\DualNet\Assistant.ps1" StopRoutes
 Type STOP. Leases expire within five minutes. This does not affect older manually managed installations. Shut down the VM and disable its automatic start if retiring it. Remove the secondary device from its Tailscale admin console when retiring the gateway. Use Hyper-V Manager to review and remove only your dedicated VM, disk and internal switch if no longer needed.
-Windows Settings > Apps > Installed apps > DualNet Desktop removes the app and shortcut. Keys under LocalAppData\DualNet, routing services, the VM and its disk are deliberately preserved. Remove user secrets separately only after revoking them. Keep the previous preview until you have verified migration.
+Windows Settings > Apps > Installed apps > DualNet Desktop removes the app and shortcut. The VM and its disk, the route tasks, and the keys and settings under LocalAppData\DualNet stay, unless you select Also remove the gateway and all settings. That option can't be undone. It is for gateways made by one-click setup, and it stops before changing anything if it finds a VM, task or folder that DualNet did not create. Afterward, delete the gateway's device in the Tailscale admin console of each network it joined. Hyper-V stays on, and settings in other Windows accounts on this PC stay. Keep the previous preview until you have verified migration.
 
 
 

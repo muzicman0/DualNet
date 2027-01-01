@@ -8,6 +8,8 @@ using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using Microsoft.Win32;
 [assembly:AssemblyTitle("DualNet Setup")]
@@ -30,17 +32,20 @@ class Setup:Form {
    if((Directory.Exists(path)||File.Exists(path))&&(File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)throw new Exception("Refusing a redirected path: "+path);
  }
  static string Hash(Stream s){using(var h=SHA256.Create())return BitConverter.ToString(h.ComputeHash(s));}
+ static void ExtractOne(string n,string target){
+   string p=Path.Combine(target,n);
+   using(var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("dn."+n)){
+    using(var f=new FileStream(p,FileMode.CreateNew,FileAccess.Write)){s.CopyTo(f);}
+    s.Position=0;
+    using(var check=File.OpenRead(p)){if(Hash(s)!=Hash(check))throw new IOException("Copy verification failed");}
+   }
+ }
  static void Extract(string target){
    if(names.Length<8)throw new Exception("Package incomplete.");
    Directory.CreateDirectory(target);
    foreach(string n in names){
     if(n!=Path.GetFileName(n))throw new Exception("Unexpected file name");
-    string p=Path.Combine(target,n);
-    using(var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("dn."+n)){
-     using(var f=new FileStream(p,FileMode.CreateNew,FileAccess.Write)){s.CopyTo(f);}
-     s.Position=0;
-     using(var check=File.OpenRead(p)){if(Hash(s)!=Hash(check))throw new IOException("Copy verification failed");}
-    }
+    ExtractOne(n,target);
    }
    File.Copy(Application.ExecutablePath,Path.Combine(target,"Setup.exe"));
  }
@@ -96,7 +101,26 @@ class Setup:Form {
  internal static bool Leftover(string path){
    return !File.Exists(path)&&Directory.EnumerateFileSystemEntries(path).All(f=>System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(f),"^Removing-[0-9a-f]{32}\\.exe$"));
  }
- static int Commit(bool remove){
+ // Runs from Program Files, where only an administrator can change the script before it starts.
+ static void RemoveGateway(){
+   string d=Path.Combine(pf,"DualNet.Remove."+Guid.NewGuid().ToString("N"));
+   Directory.CreateDirectory(d);
+   try{
+    ExtractOne("Remove.ps1",d);
+    var info=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe"),
+     "-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File \""+Path.Combine(d,"Remove.ps1")+"\""){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true};
+    // A module path inherited from a newer PowerShell would hide the Windows modules.
+    info.EnvironmentVariables.Remove("PSModulePath");
+    using(var p=Process.Start(info)){
+     string said=p.StandardOutput.ReadToEnd().Trim();
+     p.WaitForExit();
+     if(p.ExitCode!=0)throw new Exception((said==""?"The gateway could not be removed.":said)+"\n\nThe app and your settings are still here.");
+    }
+   }finally{
+    try{Directory.Delete(d,true);}catch(IOException){}catch(UnauthorizedAccessException){}
+   }
+ }
+ static int Commit(bool remove,bool everything){
    if(!admin)throw new Exception("Windows administrator approval is required.");
    Safe(folder);Safe(link);
    bool prior=Installed();
@@ -111,6 +135,7 @@ class Setup:Form {
        throw new OperationCanceledException();
     }
    }
+   if(everything)RemoveGateway();
    if(remove){
     foreach(var n in names.Concat(new[]{"CreateGateway.ps1"})){File.Delete(Path.Combine(folder,n));}
     File.Delete(link);
@@ -153,7 +178,42 @@ class Setup:Form {
    }
    return relaunch;
  }
- bool uninstall,complete;
+ static string user=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DualNet");
+ static string gateway=Path.Combine(pf,"DualNetGateway");
+ // A gateway that a person set up by following the guide is theirs to remove.
+ static bool ByHand(){
+   string made=Path.Combine(gateway,"setup.json");
+   if(File.Exists(made))return !Regex.IsMatch(File.ReadAllText(made),"\"Kind\":\\s*\"cloud\"");
+   return File.Exists(Path.Combine(user,@"Key\paired"))||Directory.Exists(Path.Combine(pf,"DualNetHome"));
+ }
+ // The line that setup added to known_hosts for this gateway, or null.
+ static string HostLine(){
+   try{
+    string gate=Regex.Match(File.ReadAllText(Path.Combine(gateway,"setup.json")),"\"Gate\":\\s*\"([\\d.]+)\"").Groups[1].Value;
+    string line=gate+" "+File.ReadAllText(Path.Combine(gateway,"host.pub")).Trim();
+    return Regex.IsMatch(line,@"^[\d.]+ ssh-ed25519 [A-Za-z0-9+/]{68}$")?line:null;
+   }catch(IOException){return null;}catch(UnauthorizedAccessException){return null;}
+ }
+ internal static string Without(string text,string line){
+   return Regex.Replace(text,"(?m)^"+Regex.Escape(line)+"(\r?\n|\\z)","");
+ }
+ // Runs as the user, because the administrator who approved may be someone else. Returns what is left.
+ static string RemoveUserFiles(string line){
+   string left="";
+   try{Safe(user);if(Directory.Exists(user))Directory.Delete(user,true);}
+   catch(Exception){left="Delete this folder yourself, because Windows could not: "+user+"\n\n";}
+   if(line==null)return left;
+   string known=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),@".ssh\known_hosts");
+   try{
+    if(!File.Exists(known))return left;
+    var bytes=Encoding.GetEncoding(28591);   // Keeps every other byte as it was.
+    string text=File.ReadAllText(known,bytes),kept=Without(text,line);
+    if(kept!=text)File.WriteAllText(known,kept,bytes);
+   }catch(Exception){left+="The gateway's line is still in "+known+".\n\n";}
+   return left;
+ }
+ bool uninstall,complete,busy;
+ CheckBox all;
  static void OpenDesktop(bool tray){
    using(Process.Start(new ProcessStartInfo(app, tray?"/tray":""){UseShellExecute=true,WorkingDirectory=folder})){}
  }
@@ -171,9 +231,21 @@ class Setup:Form {
    L("DUALNET     /     WINDOWS 11     •     x64     /     "+version+" PREVIEW",28,25,9,true).ForeColor=accent;
    bool existing=Installed();
    heading=L(remove?"Remove DualNet Desktop":existing?"Update or repair DualNet":"Install DualNet Desktop",66,50,20,true);
-   body=L(remove?"Remove the app and Start menu shortcut. The gateway VM, background routing, SSH keys and network settings will remain.":"Keep two networks within reach. Install the dashboard, tray monitor and gateway setup for all users of this PC.",128,83,11,false);
-   details=L(remove?"To turn off routing too, follow the guide before uninstalling.":existing?"Setup closes DualNet after administrator approval and reopens it after the update if it was running. Save or discard any unsaved edits when prompted.":"The app installs in "+folder+".\n\nWindows will request administrator approval. Creating a VM and signing in to Tailscale are separate steps.",221,106,10,false);
+   body=L(remove?"Remove the app and Start menu shortcut from this PC.":"Keep two networks within reach. Install the dashboard, tray monitor and gateway setup for all users of this PC.",128,83,11,false);
+   details=L(existing?"Setup closes DualNet after administrator approval and reopens it after the update if it was running. Save or discard any unsaved edits when prompted.":"The app installs in "+folder+".\n\nWindows will request administrator approval. Creating a VM and signing in to Tailscale are separate steps.",221,106,10,false);
    details.ForeColor=Color.FromArgb(72,94,116);
+   if(remove){
+    bool byHand=ByHand();
+    const string keep="The gateway VM, routing, keys and settings stay on this PC, so your other networks keep working.";
+    const string lose="This also deletes the gateway VM and its disk, the routes, and your DualNet keys and settings. Your other networks stop working on this PC. This can't be undone.";
+    body.Height=50;
+    details.Bounds=new Rectangle(32,232,508,100);
+    details.Text=byHand?keep+"\n\nThis gateway was set up by hand. The guide explains how to remove it.":keep;
+    all=new CheckBox{Text="Also remove the gateway and all settings",Bounds=new Rectangle(34,190,506,30),Font=new Font("Segoe UI",11),ForeColor=navy,Enabled=!byHand};
+    all.CheckedChanged+=delegate{details.Text=all.Checked?lose:keep;go.Text=all.Checked?"Remove everything":"Remove";};
+    Controls.Add(all);
+   }
+   FormClosing+=delegate(object s,FormClosingEventArgs e){if(busy&&e.CloseReason==CloseReason.UserClosing)e.Cancel=true;};
    cancel=new Button{Text="Cancel",Bounds=new Rectangle(247,345,110,43),FlatStyle=FlatStyle.Flat};
    cancel.Click+=delegate{Close();};Controls.Add(cancel);CancelButton=cancel;
    go=new Button{Text=remove?"Remove":existing?"Update / repair":"Install",Bounds=new Rectangle(371,345,174,43),BackColor=accent,ForeColor=Color.White,FlatStyle=FlatStyle.Flat};
@@ -182,19 +254,26 @@ class Setup:Form {
  void Perform(object sender,EventArgs args){
   try{
    if(complete){if(!uninstall)OpenDesktop(false);Close();return;}
-   go.Enabled=cancel.Enabled=false;UseWaitCursor=true;
+   bool everything=uninstall&&all.Checked;
+   string line=everything?HostLine():null;
+   go.Enabled=cancel.Enabled=false;UseWaitCursor=busy=true;
+   if(all!=null)all.Enabled=false;
    int result;
-   using(var p=Process.Start(new ProcessStartInfo(Application.ExecutablePath,uninstall?"/commit-remove":"/commit-install"){UseShellExecute=true,Verb="runas"})){
-     p.WaitForExit();
+   using(var p=Process.Start(new ProcessStartInfo(Application.ExecutablePath,everything?"/commit-remove-all":uninstall?"/commit-remove":"/commit-install"){UseShellExecute=true,Verb="runas"})){
+     if(everything)go.Text="Removing...";
+     while(!p.WaitForExit(50))Application.DoEvents();
+     busy=false;   // Otherwise the window would refuse to close itself below.
      result=p.ExitCode;
    }
    bool reopen=!uninstall&&(result==ReopenDesktop||result==ReopenTray);
    if(result!=0&&!reopen)return;
    complete=true;
-   heading.Text=uninstall?"Desktop removed":"DualNet is installed";
-   body.Text=uninstall?"Your gateway and network configuration are unchanged.":"Open DualNet to review an existing configuration or connect another Tailscale network. You can also find it in Start.";
-   details.Text=uninstall?"Some files may be removed at the next restart.":"New gateways need Hyper-V or a prepared VirtualBox VM, plus Windows OpenSSH. Keep your primary account connected in Windows.";
+   string left=everything?RemoveUserFiles(line):"";
+   heading.Text=everything?(left==""?"DualNet is removed":"DualNet is almost removed"):uninstall?"Desktop removed":"DualNet is installed";
+   body.Text=everything?(left==""?"The app, the gateway and your settings are gone.":"The app and the gateway are gone.")+" Delete the gateway's device in the Tailscale admin console of each network it joined.":uninstall?"Your gateway and network configuration are unchanged.":"Open DualNet to review an existing configuration or connect another Tailscale network. You can also find it in Start.";
+   details.Text=everything?left+"Hyper-V stays on. Some app files may be removed at the next restart.":uninstall?"Some files may be removed at the next restart.":"New gateways need Hyper-V or a prepared VirtualBox VM, plus Windows OpenSSH. Keep your primary account connected in Windows.";
    if(uninstall){
+     all.Visible=false;body.Height=83;
      using(var k=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run",true)){
        if(k!=null&&(k.GetValue("DualNetMonitor") as string)=="\""+app+"\" /tray")k.DeleteValue("DualNetMonitor",false);
      }
@@ -205,7 +284,10 @@ class Setup:Form {
      Close();
    }
   }catch(Exception ex){MessageBox.Show(this,ex.Message,"DualNet Setup");}
-  finally{go.Enabled=cancel.Enabled=true;UseWaitCursor=false;}
+  finally{
+   go.Enabled=cancel.Enabled=true;UseWaitCursor=busy=false;
+   if(all!=null&&!complete){all.Enabled=!ByHand();go.Text=all.Checked?"Remove everything":"Remove";}
+  }
  }
  [STAThread]static int Main(string[] args){
   Application.EnableVisualStyles();
@@ -216,7 +298,7 @@ class Setup:Form {
      finally{if(Directory.Exists(d)){foreach(string n in files)File.Delete(Path.Combine(d,n));Directory.Delete(d);}}
      return 0;
    }
-   if(args.Length==1&&(args[0]=="/commit-install"||args[0]=="/commit-remove"))return Commit(args[0]=="/commit-remove");
+   if(args.Length==1&&(args[0]=="/commit-install"||args[0]=="/commit-remove"||args[0]=="/commit-remove-all"))return Commit(args[0]!="/commit-install",args[0]=="/commit-remove-all");
    Application.Run(new Setup(args.Contains("/remove")));return 0;
   }catch(OperationCanceledException){return 1;}
   catch(Exception ex){if(!args.Contains("/verify"))MessageBox.Show(ex.Message,"DualNet Setup");return 1;}
