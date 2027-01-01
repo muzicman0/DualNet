@@ -27,7 +27,7 @@ static class Networks {
    uint host=Profile.Range(cidr)[0]+1;
    var r=Paths.Best(Profile.Str(host));
    if(r.bits==0)return "No route";
-   if(r.network+"/"+r.bits==cidr&&r.metric==76&&r.hop.ToString()==Profile.Gateway)return "Via DualNet";
+   if(r.network+"/"+r.bits==cidr&&(r.metric==76||r.metric==78)&&r.hop.ToString()==Profile.Gateway)return "Via DualNet";
    return r.hop.ip==0?"Local path":"Other path";
   }catch{return "Unknown";}
  }

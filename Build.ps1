@@ -12,8 +12,8 @@ function Sign-ReleaseFile($file){
  if($LASTEXITCODE){throw "Signature check failed $file"}
 }
 $null=New-Item -ItemType Directory -Force -Path payload
-$files=@('DualNet.exe','Assistant.ps1','Connections.ps1','Transit.ps1','Devices.ps1','Pair.ps1','gateway.tpl','home.tpl','bootstrap.tpl','roam.tpl','peers.tpl','devices.tpl','pair.tpl','dualnet-policy.py','Guide.txt','lans.py','Subnets.ps1','AtHome.ps1','Gateway.ps1','gateway.py')
-$sources='Desktop','Devices','Subnets','Connections','Model','Theme','Wizard','Start','Script','Paths','Profile','Networks','Place' | ForEach-Object {"src\$_.cs"}
+$files=@('DualNet.exe','Assistant.ps1','Connections.ps1','Transit.ps1','Devices.ps1','Pair.ps1','gateway.tpl','home.tpl','bootstrap.tpl','roam.tpl','peers.tpl','devices.tpl','pair.tpl','dualnet-policy.py','Guide.txt','lans.py','Subnets.ps1','AtHome.ps1','Gateway.ps1','Networks.ps1','gateway.py')
+$sources='Desktop','Devices','Subnets','Connections','Added','Model','Theme','Wizard','Start','Script','Paths','Profile','Networks','Place' | ForEach-Object {"src\$_.cs"}
 $views='Theme','Shell','Dialog','Wizard','Start' | ForEach-Object {"/resource:src\ui\$_.xaml,ui.$_.xaml"}
 $wpf=Join-Path (Split-Path $cc) WPF
 $libs='PresentationFramework','PresentationCore','WindowsBase' | ForEach-Object {"/r:$wpf\$_.dll"}

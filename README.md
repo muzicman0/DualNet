@@ -6,7 +6,8 @@ DualNet lets Windows apps use two Tailscale networks at the same time. The nativ
 
 ## What you can do
 
-- Name both networks and connect or disconnect either one from the Overview page or tray.
+- Name your networks and connect or disconnect each one from the Overview page or tray.
+- Add more Tailscale networks to a one-click gateway, up to eight in one VM. If a subnet overlaps another network, only that subnet stays off.
 - View configured subnets and route status for each network.
 - Recognize your home router and show when you're at home instead of reporting the networks as offline.
 - Optionally let your home router carry the secondary subnets while you're at home, and return to the gateway VM when you leave.
@@ -18,7 +19,7 @@ DualNet lets Windows apps use two Tailscale networks at the same time. The nativ
 
 - Windows 11 x64 with the Windows OpenSSH Client. On Pro, DualNet creates the Hyper-V gateway for you, or you can prepare a VirtualBox VM. On Home, use a prepared VirtualBox VM.
 - A Debian 13 guest dedicated to DualNet. One-click setup downloads and creates it. You only sign in to Tailscale. The VM reserves 1 GB of memory and one virtual processor and starts with Windows. Setup needs 12 GB of free disk space, and the VM then uses about 2 GB.
-- Access to two tailnets and permission to route the selected networks. Routed subnets must not overlap between the two sides.
+- Access to two or more tailnets and permission to route the selected networks. Subnets that are in use at the same time must not overlap.
 - Administrator approval for Windows setup and sudo access in the gateway during provisioning or helper upgrades.
 
 ## Maintenance status

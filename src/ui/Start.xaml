@@ -13,12 +13,15 @@
    <ProgressBar x:Name="bar" Height="4" BorderThickness="0" Background="{DynamicResource Line}" Foreground="{DynamicResource Accent}" AutomationProperties.Name="Setup progress"/>
    <DockPanel Margin="0,10,0,0"><TextBlock x:Name="elapsed" DockPanel.Dock="Right" Style="{DynamicResource Muted}" Margin="16,0,0,0"/><TextBlock x:Name="step" Style="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/></DockPanel>
   </StackPanel>
+  <StackPanel x:Name="naming" Margin="0,20,0,0" Visibility="Collapsed"><TextBlock Text="Name" Margin="0,0,0,6"/><TextBox x:Name="label" MaxLength="20" AutomationProperties.Name="Network name"/></StackPanel>
   <StackPanel x:Name="choose" Margin="0,20,0,0" Visibility="Collapsed">
-   <Border Style="{DynamicResource Panel}" Padding="16,6"><ScrollViewer MaxHeight="190" VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel x:Name="subnets"/></ScrollViewer></Border>
+   <Border x:Name="offers" Style="{DynamicResource Panel}" Padding="16,6"><ScrollViewer MaxHeight="190" VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel x:Name="subnets"/></ScrollViewer></Border>
+   <StackPanel x:Name="firstOnly">
    <Border Style="{DynamicResource Panel}"><DockPanel MinHeight="32"><ToggleButton x:Name="atHome" IsChecked="True" DockPanel.Dock="Right" Style="{DynamicResource Switch}" AutomationProperties.Name="Use your router at home"/><StackPanel VerticalAlignment="Center" Margin="0,0,16,0"><TextBlock Text="Use your router at home"/><TextBlock Style="{DynamicResource Muted}" Text="On your home network, these subnets go through your own router. Turn this off if that router can't reach them."/></StackPanel></DockPanel></Border>
    <TextBlock Text="Already reached through the Tailscale app (optional)" Margin="0,18,0,0"/>
    <TextBlock Style="{DynamicResource Muted}" Margin="0,3,0,8" Text="Subnets from the account signed in to Tailscale on Windows. DualNet fills in the ones it finds, shows them on the Overview page and doesn't change them. Separate with commas."/>
    <TextBox x:Name="primary" TextWrapping="Wrap" MaxHeight="90" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Subnets already reached through the Tailscale app"/>
+   </StackPanel>
   </StackPanel>
   <TextBlock x:Name="error" Foreground="{DynamicResource Bad}" TextWrapping="Wrap" Margin="0,16,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Assertive"/>
   <TextBlock x:Name="consent" Style="{DynamicResource Muted}" Margin="0,22,0,-12" TextAlignment="Right"/>

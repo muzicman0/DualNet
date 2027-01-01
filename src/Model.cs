@@ -31,6 +31,7 @@ class SubnetItem:Item {
  public string Cidr{get;set;}
  public bool Optional{get;set;}      // Main and primary subnets have no switch.
  internal bool Original,Missing;
+ internal string UsedBy;             // Another network that already has this range.
  public string Status{get{return status;}set{Set(ref status,value);}}
  public string Tone{get{return tone;}set{Set(ref tone,value);}}
  public bool Selected{get{return selected;}set{Set(ref selected,value);}}
@@ -42,8 +43,11 @@ class SubnetItem:Item {
 class NetworkItem:Item {
  static readonly string[] tints={"#3B6FD4","#0F8A6D","#8A56C9","#C2571A","#B83A6B","#4F7A1E"};
  readonly int index;
- string name,edit,status="Checking...",tone="busy",result="";bool can,expanded;
+ string name,edit,status="Checking...",tone="busy",result="";bool can,change,expanded;
  internal string State="Checking";
+ internal string Id="";        // The gateway's name for a network added after setup.
+ internal AddedNetwork Info;
+ internal bool Added{get{return Id!="";}}
  internal bool Local; // At home, with every listed subnet reached through the home router.
  string detail="";
  public string Detail{get{return detail==""?Kind:detail;}set{Set(ref detail,value);}}
@@ -53,23 +57,25 @@ class NetworkItem:Item {
   Routes=new ObservableCollection<RouteItem>();Subnets=new ObservableCollection<SubnetItem>();
  }
  internal bool IsPrimary{get{return index==0;}}
- internal string Verb{get{return IsPrimary?"Primary":"Secondary";}}
+ internal string Verb{get{return Added?"":IsPrimary?"Primary":"Secondary";}}
  public string Name{get{return name;}set{name=value;edit=value;Changed();}}
  public string EditName{get{return edit;}set{Set(ref edit,value);}}
  public string Initial{get{return name==""?"?":name.Substring(0,1).ToUpperInvariant();}}
  public Brush Tint{get{return (Brush)new BrushConverter().ConvertFromString(tints[index%tints.Length]);}}
- public string Kind{get{return IsPrimary?"Connected by Tailscale on this PC":"Connected through the gateway VM";}}
- public string SubnetNote{get{return !IsPrimary?"Routed through the gateway VM.":Subnets.Count==0?"None listed. Add them under Settings > Network setup.":"Managed by Tailscale on this PC.";}}
+ public string Kind{get{return IsPrimary?"Connected by Tailscale on this PC":"Connected through the gateway VM"+(Info!=null&&Info.Tailnet!=""?"  ·  "+Info.Tailnet:"");}}
+ public string SubnetNote{get{return Added&&Subnets.Count==0?"No subnets offered. You can still allow single devices on the Devices page.":!IsPrimary?"Routed through the gateway VM.":Subnets.Count==0?"None listed. Add them under Settings > Network setup.":"Managed by Tailscale on this PC.";}}
  public string Status{get{return status;}set{Set(ref status,value);}}
  public string Tone{get{return tone;}set{Set(ref tone,value);}}
  public string TestResult{get{return result;}set{Set(ref result,value);}}
- public bool CanTest{get{return !IsPrimary;}}
+ public bool CanTest{get{return !IsPrimary&&!Added;}}
+ public bool CanRemove{get{return Added;}}
+ public bool CanChange{get{return change;}set{Set(ref change,value);}}
  public bool CanToggle{get{return can;}set{Set(ref can,value);}}
  public bool Expanded{get{return expanded;}set{Set(ref expanded,value);}}
  public bool IsOn{get{return Desktop.CanDisconnect(State)||State=="Connecting";}}
  public ObservableCollection<RouteItem> Routes{get;private set;}
  public ObservableCollection<SubnetItem> Subnets{get;private set;}
- internal bool NeedsSignIn{get{return State=="Sign in"||State=="Paused (Sign in)";}}
+ internal bool NeedsSignIn{get{return State=="Sign in"||State=="Paused (Sign in)"||State=="Different account";}}
  internal void Show(List<RouteItem> items){
   Func<IEnumerable<RouteItem>,string> key=list=>string.Join("\n",list.Select(r=>r.Cidr+"|"+r.Status+"|"+r.Tone));
   if(key(items)==key(Routes))return;

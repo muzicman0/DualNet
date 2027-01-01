@@ -58,30 +58,34 @@ partial class Desktop {
 
  internal void State(){
   bool devicesDirty=DevicesDirty,subnetsDirty=SubnetsDirty,idle=!busy&&!devicesDirty&&!subnetsDirty;
+  MarkConflicts();
   foreach(var n in networks){
    n.CanToggle=idle&&n.State!="Checking"&&n.State!="Wrong gateway";
-   foreach(var s in n.Subnets)s.Editable=found&&!busy&&!devicesDirty;
+   foreach(var s in n.Subnets)s.Editable=(n.Added?n.State=="Connected":found)&&!busy&&!devicesDirty&&s.UsedBy==null;
   }
-  var refresh=Get<Button>("refresh");refresh.IsEnabled=idle&&SecondaryReady;refresh.Content=work=="devices"?"Refreshing...":"Refresh";
-  var find=Get<Button>("findSubnets");find.IsEnabled=idle&&SecondaryReady;find.Content=work=="subnets"?"Checking...":"Check for new subnets";
-  bool editable=fresh&&!busy&&!subnetsDirty&&SecondaryReady;
-  var item=Get<ListBox>("deviceList").SelectedItem as DeviceItem;
+  var refresh=Get<Button>("refresh");refresh.IsEnabled=idle&&AnyReady;refresh.Content=work=="devices"?"Refreshing...":"Refresh";
+  var find=Get<Button>("findSubnets");find.IsEnabled=idle&&AnyReady;find.Content=work=="subnets"?"Checking...":"Check for new subnets";
+  var item=Get<ListBox>("deviceList").SelectedItem as DeviceItem;var owner=item==null?Gateway:item.Network;
+  bool editable=!busy&&!subnetsDirty&&Current(owner);
   Get<UIElement>("editor").IsEnabled=editable;Show(Get<UIElement>("editor"),item!=null&&item.Editable);
   var note=Get<TextBlock>("editorNote");
-  note.Text=busy?"":!SecondaryReady?"Connect "+Gateway.Name+" to change access.":subnetsDirty?"Apply or discard your subnet changes first.":!fresh?"Refresh the list to change access.":"";
+  note.Text=busy?"":owner.State!="Connected"?"Connect "+owner.Name+" to change access.":subnetsDirty?"Apply or discard your subnet changes first.":!editable?"Refresh the list to change access.":"";
   Show(note,note.Text!=""&&item!=null&&item.Editable);
   Show(Get<UIElement>("saveBar"),devicesDirty||subnetsDirty);
   int count=devicesDirty?devices.Count(d=>d.Dirty):networks.Sum(n=>n.Subnets.Count(s=>s.Dirty));
   Get<TextBlock>("saveText").Text=busy&&work=="apply"?"Applying changes...":count+(devicesDirty?" device":" subnet")+(count==1?" has":"s have")+" unsaved changes";
-  Get<Button>("apply").IsEnabled=!busy&&SecondaryReady&&(devicesDirty?fresh&&devices.All(d=>!d.Dirty||d.Error==""):subnetsDirty&&found);
+  Get<Button>("apply").IsEnabled=!busy&&(devicesDirty?devices.All(d=>!d.Dirty||d.Error==""&&Current(d.Network)):subnetsDirty&&networks.All(n=>!n.Subnets.Any(s=>s.Dirty)||n.State=="Connected"&&(n.Added||found)));
   Get<Button>("discard").IsEnabled=!busy;
+  var add=Get<Button>("addNetwork");add.IsEnabled=idle&&Gateway.State!="Checking"&&Gateway.State!="Unavailable"&&Gateway.State!="Wrong gateway";Show(add,testing||oneClick);
+  foreach(var n in AddedOnes)n.CanChange=idle;
   Get<Button>("upgrade").IsEnabled=Get<Button>("setup").IsEnabled=idle;
   Get<ToggleButton>("optRouter").IsEnabled=idle&&Profile.Ready;
   var maintenance=Get<Button>("maintenance");maintenance.IsEnabled=!busy&&!wantDetails;maintenance.Content=wantDetails?"Checking...":"View status";
   Show(Get<UIElement>("settingsDot"),maintenanceAttention);
  }
 
- Place place=new Place();bool looking,lookAgain,wasReady;
+ readonly bool oneClick=Profile.OneClick; // Only the gateway VM that setup creates can hold more networks.
+ Place place=new Place();bool looking,lookAgain;string wasReady="";
  // Checks which network this PC is on without holding up the window.
  void Locate(bool force=false){
   if(testing||closing)return;
@@ -175,10 +179,12 @@ partial class Desktop {
    }
   }catch{routes.Add(Entry("Additional subnets","The saved list can't be read","warn"));}
   Describe(Gateway,routes,direct);
+  PollAdded();
   Ask();ShowRouter();
 
-  foreach(var d in devices)if(!d.Missing)d.Path=Route(d.Ip);
-  if(up!=wasReady){wasReady=up;foreach(var d in devices)d.Changed();Filter();}
+  foreach(var d in devices)if(!d.Missing)d.Path=Route(d);
+  string ready=string.Join("|",networks.Where(n=>n.State=="Connected").Select(n=>n.Verb+n.Id));
+  if(ready!=wasReady){wasReady=ready;foreach(var d in devices)d.Changed();Filter();}
   Summarize();
   if(started){CheckLinks();Locate();}
   State();
@@ -186,7 +192,8 @@ partial class Desktop {
 
  // Turns a raw connection state into one short sentence.
  internal void Describe(NetworkItem n,List<RouteItem> routes,bool direct){
-  bool home=direct||place.Home!=null,settled=true;
+  // The home router only takes over for the first gateway network, and Tailscale's own routes.
+  bool home=direct||place.Home!=null&&!n.Added,settled=true;
   int bad=routes.Count(r=>r.Tone=="warn");string text,tone="warn";
   switch(n.State){
    case "Connected":
@@ -196,6 +203,7 @@ partial class Desktop {
    case "Offline":text=place.Online?"Signed in, but can't reach Tailscale":"This PC has no network connection";break;
    case "Sign in":case "Paused (Sign in)":text="Sign-in required";break;
    case "Unavailable":text=n.IsPrimary?"Tailscale isn't responding on this PC":place.GatewayAlive==null?"Gateway isn't responding":place.GatewayAlive==true?"Gateway VM is running, but DualNet can't sign in to it":"Gateway VM is off or unreachable";break;
+   case "Different account":text="Signed in with a different account";break;
    case "Wrong gateway":text="The gateway's identity doesn't match";break;
    default:
     if(n.State.StartsWith("Paused"))text="Paused";
@@ -253,13 +261,9 @@ partial class Desktop {
  bool On(string name){return Get<ToggleButton>(name).IsChecked==true;}
  void Settings(){
   Get<ItemsControl>("nameList").ItemsSource=networks;
-  foreach(var n in networks)n.PropertyChanged+=delegate{Show(Get<UIElement>("saveNames"),networks.Any(x=>x.EditName.Trim()!=x.Name));};
+  foreach(var n in networks)n.PropertyChanged+=delegate{NamesChanged();};
   OnClick("saveNames",delegate{
-   try{
-    Networks.SaveNames(networks.Select(n=>n.EditName).ToArray());
-    for(int i=0;i<Networks.Names.Length;i++)networks[i].Name=Networks.Names[i];
-    Filter();Poll();Alert("Names saved.");
-   }catch(Exception e){Alert(e.Message,true);}
+   try{SaveNames();}catch(Exception e){Alert(e.Message,true);}
   });
   Option("optConfirm","skip-confirmation",false);
   Option("optRecover","retry-gateway",true);
@@ -337,7 +341,7 @@ partial class Desktop {
   if(closing)return;
   if(DateTime.Now>=noticeUntil)Quiet();
   Poll();
-  if(window.IsVisible&&window.WindowState!=WindowState.Minimized&&Profile.Paired&&On("optRefresh")&&!busy&&!Dirty&&Theme.Open==0&&DateTime.Now>=next)Run("Refresh");
+  if(window.IsVisible&&window.WindowState!=WindowState.Minimized&&Profile.Paired&&On("optRefresh")&&!busy&&!Dirty&&Theme.Open==0&&DateTime.Now>=next)Refresh();
  }
 
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int RegisterWindowMessage(string name);
@@ -385,6 +389,7 @@ partial class Desktop {
     // The switch follows the real connection, not the click.
     ((ToggleButton)source).GetBindingExpression(ToggleButton.IsCheckedProperty).UpdateTarget();
    }else if(tag=="Ping")Probe(n);
+   else if(tag=="Remove")RemoveNetwork(n);
   }));
   Get<ItemsControl>("subnetGroups").ItemsSource=networks;
   if(testing)foreach(var n in networks)n.State="Connected";
@@ -393,7 +398,8 @@ partial class Desktop {
   window.PreviewKeyDown+=delegate(object o,KeyEventArgs e){
    if(e.Key==Key.F&&Keyboard.Modifiers==ModifierKeys.Control){Go("Devices");window.UpdateLayout();Get<TextBox>("search").Focus();e.Handled=true;}
   };
-  LoadSubnets(null);Poll();
+  OnClick("addNetwork",delegate{AddNetwork(null);});
+  LoadSubnets(null);if(!testing&&oneClick)LoadAdded(false);Poll();
  }
  static void AtSignIn(bool on){
   using(var key=Registry.CurrentUser.CreateSubKey(run)){
@@ -404,7 +410,7 @@ partial class Desktop {
  void Start(bool hidden){
   var handle=new WindowInteropHelper(window).EnsureHandle(); // Setup needs a window to talk to even in tray mode.
   HwndSource.FromHwnd(handle).AddHook(Hook);
-  try{if(File.Exists(Inventory))Populate(Inventory,policy);}catch(Exception e){Alert(e.Message,true);}
+  try{if(File.Exists(Inventory)||File.Exists(PathTo("added-inventory.tsv")))Populate(Inventory,policy);}catch(Exception e){Alert(e.Message,true);}
   started=true;tray.Visible=true;clock.Tick+=delegate{Tick();};clock.Start();
   if(hidden)Poll();else Open();
  }

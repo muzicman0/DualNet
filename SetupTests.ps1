@@ -88,6 +88,47 @@ try{
  Assert (($steps -join ',') -eq '61,66,72,78,92') 'first start progress'
 }finally{Remove-Item -LiteralPath $temp -Recurse -Force}
 
+# Networks added after setup
+$temp=Join-Path ([IO.Path]::GetTempPath()) ('dualnet-networks-'+[guid]::NewGuid());$null=New-Item -ItemType Directory $temp
+try{
+ . "$PSScriptRoot\src\Networks.ps1" Library
+ $user=$temp;$dir="$temp\installed";$Gate='172.29.239.2'
+ Assert ((Routable '10.3.0.0/24') -and (Routable '100.90.1.4/32') -and !(Routable '10.3.0.1/24') -and !(Routable '8.8.8.0/24') -and !(Routable '100.100.100.100/32') -and !(Routable '0.0.0.0/0') -and !(Routable '10.3.0.4/32')) 'routable'
+ function Route($p,$hop,$i,$m,$s){[pscustomobject]@{DestinationPrefix=$p;NextHop=$hop;InterfaceIndex=$i;RouteMetric=$m;ValidLifetime=[timespan]::FromSeconds($s)}}
+ $routes=@((Route '0.0.0.0/0' '10.9.9.1' 3 0 9999999),(Route '10.4.0.0/24' $Gate 7 78 290),(Route '10.5.0.0/24' $Gate 7 78 100),(Route '10.6.0.0/24' $Gate 7 78 290),(Route '10.7.0.0/25' '0.0.0.0' 3 256 9999999),(Route '10.7.0.0/24' $Gate 7 78 290))
+ $d=Decide @('10.3.0.0/24','10.4.0.0/24','10.5.0.0/24','10.7.0.0/24') $routes $Gate 7 $true
+ Assert (($d.Add -join ' ') -eq '10.3.0.0/24' -and ($d.Renew.DestinationPrefix -join ' ') -eq '10.5.0.0/24' -and (($d.Remove.DestinationPrefix | Sort-Object) -join ' ') -eq '10.6.0.0/24 10.7.0.0/24') 'route decisions'
+ $d=Decide @('10.3.0.0/24') $routes $Gate 7 $false
+ Assert (!$d.Add.Count -and !$d.Renew.Count) 'nothing is added while the gateway is away'
+ $script:status='{"version":"1.1.0","tailnets":[{"id":"t2","name":"Client lab","state":"Running","online":true,"tailnet":"client.example","main":"","available":["10.3.0.0/24","100.90.1.4/32"],"subnets":["10.3.0.0/24"],"peers":[{"id":"z","ip":"100.90.1.4","tcp":[22,80],"udp":[]}],"inactive":{}},{"id":"t1","name":"Secondary","state":"Running","online":true,"tailnet":"home.example","main":"10.1.0.0/16","available":["10.1.0.0/16"],"subnets":["10.1.0.0/16"],"peers":[],"inactive":{}},{"id":"t3","name":"Parents","state":"NeedsLogin","online":false,"tailnet":"","main":"","available":[],"subnets":[],"peers":[],"inactive":{}}]}'
+ $sent=New-Object Collections.ArrayList;$asked=New-Object Collections.ArrayList
+ function Ask($request){$null=$sent.Add(($request | ConvertTo-Json -Compress -Depth 6));if($request.op -eq 'status'){$script:status | ConvertFrom-Json}else{[pscustomobject]@{signedOut=$true}}}
+ function Elevated([string]$file,[string]$arguments){$null=$asked.Add("$file $arguments")}
+ Remember (Rows)
+ $lines=@(Get-Content "$user\added.tsv")
+ Assert ($lines.Count -eq 2 -and $lines[0] -ceq "t2`tClient lab`tConnected`tclient.example`t10.3.0.0/24`t10.3.0.0/24`t`tz 100.90.1.4 22,80 -" -and $lines[1] -ceq "t3`tParents`tSign in`t`t`t`t`t") 'saved list'
+ [IO.File]::WriteAllLines("$user\added-inventory.tsv",[string[]]@("t2`told","t3`tkept","t9`tgone"));Inventory
+ Assert (((Get-Content "$user\added-inventory.tsv") -join ' ') -eq "t3`tkept") 'signed-out network keeps its last device list'
+ $Id='t2';Approve 'subnets' @('10.3.0.0/24','10.8.0.0/24')
+ $policy=@($sent | Where-Object {$_ -like '*"op":"policy"*'})[-1]
+ $p=($policy | ConvertFrom-Json).networks
+ Assert (($p.t2.subnets -join ' ') -eq '10.3.0.0/24 10.8.0.0/24' -and ($p.t1.subnets -join ' ') -eq '10.1.0.0/16' -and $p.t2.peers[0].ip -eq '100.90.1.4' -and $policy.Contains('"t3":{') -and $policy.Contains('"subnets":[]')) 'whole policy sent'
+ Assert ($asked.Count -eq 1 -and ((Get-Content "$user\routes.next") -join ' ') -eq '10.3.0.0/24 10.8.0.0/24 100.90.1.4/32') 'only added networks are routed here'
+ $null=New-Item -ItemType Directory $dir;Copy-Item "$user\routes.next" "$dir\approved.txt"
+ Approve 'subnets' @('10.3.0.0/24','10.8.0.0/24');Assert ($asked.Count -eq 1) 'no prompt without a route change'
+ [IO.File]::WriteAllLines("$user\added.next",[string[]]@("z`t100.90.1.4`t22`t53"));$sent.Clear();Approve 'peers' @(PendingDevices)
+ Assert (($sent -join '').Contains('"tcp":[22]') -and ($sent -join '').Contains('"udp":[53]')) 'device ports'
+ # A declined prompt puts the gateway back as it was.
+ function Elevated([string]$file,[string]$arguments){throw 'Declined'}
+ $sent.Clear();$why='';try{Approve 'subnets' @()}catch{$why=$_.Exception.Message}
+ $policies=@($sent | Where-Object {$_ -like '*"op":"policy"*'})
+ Assert ($why -eq 'Declined' -and $policies.Count -eq 2 -and ($policies[1] | ConvertFrom-Json).networks.t2.subnets[0] -eq '10.3.0.0/24') 'declined change undone'
+ $why='';$Id='t1';try{Approve 'subnets' @()}catch{$why=$_.Exception.Message};Assert ($why -like 'That network no longer*') 'first network is not managed here'
+ function Elevated([string]$file,[string]$arguments){$null=$asked.Add("$file $arguments")}
+ $Id='t2';$sent.Clear();$out=Remove
+ Assert ($out -eq 'signedOut=True' -and ($sent -join '') -match '"confirm":"Client lab"' -and !(Get-Content "$user\routes.next")) 'remove'
+}finally{Remove-Item -LiteralPath $temp -Recurse -Force}
+
 $version=[regex]::Match([IO.File]::ReadAllText("$PSScriptRoot\src\gateway.py"),"(?m)^VERSION = '([\d.]+)'").Groups[1].Value
 Assert ($version -and [IO.File]::ReadAllText("$PSScriptRoot\src\Connections.ps1").Contains("`$bundledGatewayVersion='$version'")) 'bundled gateway version matches'
 'Setup tests passed.'

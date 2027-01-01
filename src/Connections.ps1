@@ -260,7 +260,14 @@ try{
    $w=StateOf $false
    $h=StateOf $true
    if((Test-Path $marker) -and $h -ne 'Disconnected'){$h="Paused ($h)"}
-   "$w|$h";return
+   "$w|$h"
+   # Networks added after setup live in the same VM. "added" means their list was saved for the app.
+   $json="$pf\DualNetGateway\setup.json"
+   if($h -notlike '*Unavailable*' -and (Test-Path $json) -and (Get-Content $json -Raw | ConvertFrom-Json).Kind -eq 'cloud'){
+    $null=& "$PSScriptRoot\Networks.ps1" List
+    if($LASTEXITCODE -eq 0){'added'}
+   }
+   return
   }
  }
  SetConnection $Mode

@@ -1,6 +1,6 @@
 # DualNet design plan for several tailnets in one Debian VM
 
-**Status** · The gateway program (`src/gateway.py`) is written and tested on a Hyper-V VM with two tailnets. The app and installer do not use it yet, and current installations are unchanged.
+**Status** · The gateway program (`src/gateway.py`) is written and tested on a Hyper-V VM with two tailnets. One-click setup installs it, and the app can add, connect and remove more tailnets through `src/Networks.ps1`. Adding a tailnet from the app has not yet been tested with a real sign-in. Manually created gateways still use the earlier single-network setup.
 
 ## Goal
 

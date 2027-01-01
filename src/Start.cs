@@ -28,6 +28,9 @@ class Start {
  static readonly int[] starts={0,43,55,60,65};
  static readonly string[] parts={"Download Debian","Prepare the disk","Create the virtual machine","Start it for the first time","Install Tailscale"};
  internal bool Manual;
+ // Adding a network to the existing gateway, or signing one in again. Networks.ps1 does that work.
+ bool adding,changed;string id="",name="";int empty;NetworkItem again;
+ string[] names;List<KeyValuePair<string,string>> used=new List<KeyValuePair<string,string>>();
 
  internal static bool Show(Window owner,out bool manual){
   var s=new Start();
@@ -35,6 +38,32 @@ class Start {
   s.Check();
   Theme.Open++;
   try{bool done=s.w.ShowDialog()==true;manual=s.Manual;return done;}finally{Theme.Open--;}
+ }
+ // leftover is a network that was created but not finished.
+ internal static bool Add(Window owner,NetworkItem again,string[] names,List<KeyValuePair<string,string>> used,out string leftover){
+  var s=new Start();s.w.Owner=owner;s.w.WindowStartupLocation=WindowStartupLocation.CenterOwner;
+  s.Adding(again,names,used);
+  Theme.Open++;
+  try{bool done=s.w.ShowDialog()==true;leftover=!done&&again==null&&s.id!=""?s.id:null;return done;}finally{Theme.Open--;}
+ }
+ internal void Adding(NetworkItem network,string[] taken,List<KeyValuePair<string,string>> inUse){
+  adding=true;again=network;names=taken;used=inUse;w.Title=network==null?"Add a network":"Sign in";See((UIElement)w.FindName("firstOnly"),false);
+  if(network!=null){id=network.Id;name=network.Name;SignIn();return;}
+  Name("");
+ }
+ void Name(string trouble){
+  Page("Add a network","Connect this PC to another Tailscale network through the gateway you already have. Your other networks stay connected.","Continue",Named,"",null);
+  See((UIElement)w.FindName("naming"),true);Fail(trouble);((TextBox)w.FindName("label")).Focus();
+ }
+ void Named(){
+  name=((TextBox)w.FindName("label")).Text.Trim();
+  try{
+   Desktop.CheckName(name);
+   if(names.Contains(name,StringComparer.OrdinalIgnoreCase))throw new Exception("That name is already used.");
+  }catch(Exception e){Fail(e.Message);return;}
+  // The window can't close until the gateway answers, so that a new network is never forgotten.
+  Busy("Preparing the gateway\u2026",false);Fail("");ok.IsEnabled=false;running=true;
+  Run("Add -Label \""+name+"\"",delegate(Dictionary<string,string> v){running=false;id=v["id"];SignIn();},delegate(string e){running=false;ok.IsEnabled=true;Name(e);});
  }
  internal Start(){
   Func<string,object> f=w.FindName;
@@ -57,7 +86,7 @@ class Start {
   timer.Stop();tick=null;clock.Stop();elapsed.Text=consent.Text="";
   heading.Text=title;intro.Text=text;ok.Content=button;AutomationProperties.SetName(ok,button);next=go;other.Content=side;second=sideGo;
   See(ok,button!="");See(other,side!="");See(manual,false);
-  foreach(var part in new[]{"work","choose","specs","stages"})See((UIElement)w.FindName(part),false);
+  foreach(var part in new[]{"work","naming","choose","specs","stages"})See((UIElement)w.FindName(part),false);
   Fail("");
  }
  // Marks the button with the Windows shield and says what is about to happen.
@@ -110,10 +139,10 @@ class Start {
  }
  void Every(double seconds,Action action){tick=action;timer.Interval=TimeSpan.FromSeconds(seconds);timer.Start();}
  void Run(string arguments,Action<Dictionary<string,string>> good,Action<string> bad){
-  Script.Run("Gateway.ps1",arguments+(gate==""?"":" -Gate "+gate),false,0,delegate(bool success,string output){
+  Script.Run(adding?"Networks.ps1":"Gateway.ps1",arguments+(adding&&id!=""?" -Id "+id:"")+(gate==""?"":" -Gate "+gate),false,0,delegate(bool success,string output){
    if(closed)return;
    if(!success){bad(output==""?"Setup stopped unexpectedly. Try again.":output);return;}
-   var values=new Dictionary<string,string>{{"state",""},{"gate",""},{"url",""},{"tailnet",""},{"address",""},{"subnets",""},{"free",""},{"memory",""},{"unused",""}};
+   var values=new Dictionary<string,string>{{"state",""},{"id",""},{"gate",""},{"url",""},{"tailnet",""},{"address",""},{"subnets",""},{"free",""},{"memory",""},{"unused",""}};
    foreach(string line in output.Split('\n')){int at=line.IndexOf('=');if(at>0)values[line.Substring(0,at)]=line.Substring(at+1).Trim();}
    good(values);
   });
@@ -176,7 +205,8 @@ class Start {
   Login(false);
  }
  void Login(bool change){
-  Run("Login -Name Secondary"+(change?" -Change":""),delegate(Dictionary<string,string> v){
+  changed|=change;
+  Run(adding?"Login"+(change?" -Again":""):"Login -Name Secondary"+(change?" -Change":""),delegate(Dictionary<string,string> v){
    Link(v["url"]);Watch();if(!opened&&link!="")Browse();
   },Retry);
  }
@@ -196,6 +226,11 @@ class Start {
   });
  }
  internal void Polled(Dictionary<string,string> v){
+  if(adding&&v["state"]=="Running"){
+   if(again!=null&&!changed){w.DialogResult=true;return;} // Signed in again. Its subnets haven't changed.
+   if(v["subnets"]!=""||++empty>3){Choose(v);return;} // Subnets can arrive a few seconds after the sign-in.
+   Page("Signed in","Signed in to "+v["tailnet"]+".","",null,"",null);Busy("Looking for subnets\u2026",false);Watch();return;
+  }
   if(v["state"]=="Running"&&v["subnets"]!=""){Choose(v);return;}
   string title=signTitle,text=signIn,wait="Waiting for you to sign in\u2026";
   Action go=Browse,side=null;string button="Open sign-in page",extra="";
@@ -203,8 +238,11 @@ class Start {
    title="Approve the gateway";text="This network asks an admin to approve new devices. Approve the gateway on the Machines page of the Tailscale admin console.";wait="Waiting for approval\u2026";
    button="Open admin console";go=Console;
   }else if(v["state"]=="Same"){
-   title="That's your main network";text="The gateway signed in to "+v["tailnet"]+", which Windows already uses. Sign in again with the account for the network you want to add.";wait="";
+   title=adding?"Already connected":"That's your main network";text="The gateway signed in to "+v["tailnet"]+", which "+(adding?"this PC":"Windows")+" already uses. Sign in again with the account for the network you want to add.";wait="";
    button="Use another account";go=Another;
+  }else if(v["state"]=="Different"){
+   title="That's a different network";text="This isn't the network that "+name+" was set up for. You can sign in again, or remove "+name+" and add the other network. Signing in again clears its allowed subnets and devices.";wait="";
+   button="Sign in again";go=Another;
   }else if(v["state"]=="Running"){
    title="Share a subnet";text="Signed in to "+v["tailnet"]+", but that network doesn't offer a subnet to this gateway yet. In the Tailscale admin console, open the device that shares it and approve its subnet route.";wait="Waiting for a subnet\u2026";
    button="Open admin console";go=Console;extra="Use another account";side=Another;
@@ -214,7 +252,7 @@ class Start {
   Page(title,text,button,go,extra,side);Fail(old);
   if(wait!="")Busy(wait,false);
   ok.IsEnabled=button!="Open sign-in page"||link!="";
-  if(v["state"]!="Same")Watch();
+  if(v["state"]!="Same"&&v["state"]!="Different")Watch();
  }
  void Console(){try{Process.Start(new ProcessStartInfo("https://login.tailscale.com/admin/machines"){UseShellExecute=true});}catch(Exception e){Fail(e.Message);}}
  void Another(){
@@ -224,25 +262,36 @@ class Start {
 
  void Choose(Dictionary<string,string> v){
   address=v["address"];
-  Page("Choose subnets","Signed in to "+v["tailnet"]+". Turn on the subnets you want to reach through it. You can change them and add single devices later.","Finish",Finish,"",null);Asks();
+  Page("Choose subnets","Signed in to "+v["tailnet"]+". Turn on the subnets you want to reach through it. You can change them and add single devices later.","Finish",Finish,"",null);if(!adding)Asks();
   ok.IsEnabled=true;
-  if(primary.Text=="")primary.Text=Profile.Discover();
+  if(!adding&&primary.Text=="")primary.Text=Profile.Discover();
   offered.Clear();subnets.Children.Clear();
   ToggleButton likely=null;
   foreach(string cidr in v["subnets"].Split(',')){
    string path;
    try{Profile.Range(cidr);path=Networks.Route(cidr);}catch{continue;} // Not a private subnet DualNet can use.
    string note=path=="Local path"?"This PC is on this network now":path=="Other path"?"Windows already has another route to it":"";
-   var box=new ToggleButton();box.SetResourceReference(FrameworkElement.StyleProperty,"Switch");AutomationProperties.SetName(box,cidr);box.Click+=delegate{ok.IsEnabled=Chosen().Count>0;};
+   // Only the subnet that overlaps is held back.
+   string by=used.Where(u=>Crosses(cidr,new[]{u.Key})).Select(u=>u.Value).FirstOrDefault();
+   if(by!=null)note="Already used by "+by;
+   var box=new ToggleButton();box.SetResourceReference(FrameworkElement.StyleProperty,"Switch");AutomationProperties.SetName(box,cidr);box.Click+=delegate{Chose();};box.IsEnabled=!adding||by==null&&path!="Other path";
    var text=new StackPanel{VerticalAlignment=VerticalAlignment.Center};text.Children.Add(Line(cidr,""));text.Children.Add(Line(note,"Muted"));
    var row=new DockPanel{MinHeight=36,Margin=new Thickness(0,1,0,1)};DockPanel.SetDock(box,Dock.Right);row.Children.Add(box);row.Children.Add(text);
    subnets.Children.Add(row);offered.Add(new KeyValuePair<string,ToggleButton>(cidr,box));
    if(likely==null&&note==""&&!Crosses(cidr,Listed()))likely=box;
   }
-  if(likely==null&&offered.Count>0)likely=offered[0].Value;
-  if(likely!=null)likely.IsChecked=true;else Fail("This network offers no private subnet that DualNet can use.");
-  ok.IsEnabled=Chosen().Count>0;
+  if(!adding&&likely==null&&offered.Count>0)likely=offered[0].Value;
+  if(likely!=null)likely.IsChecked=true;else if(!adding)Fail("This network offers no private subnet that DualNet can use.");
+  if(adding&&offered.Count==0)intro.Text="Signed in to "+v["tailnet"]+". It doesn't offer a subnet right now, and that's fine. You can allow single devices on the Devices page. Subnets approved later appear on the Subnets page.";
+  else if(adding&&offered.All(o=>!o.Value.IsEnabled))intro.Text="Signed in to "+v["tailnet"]+". Your other networks already use the subnets it offers. You can still add it and allow single devices on the Devices page.";
+  See((UIElement)w.FindName("offers"),offered.Count>0);
+  Chose();
   See((UIElement)w.FindName("choose"),true);
+ }
+ // An added network may have no subnets. Windows is only asked when there are routes to add.
+ void Chose(){
+  int count=Chosen().Count;ok.IsEnabled=adding||count>0;
+  if(adding){ok.Content="Finish";consent.Text="";if(count>0||changed&&again!=null)Asks();}
  }
  List<string> Chosen(){return offered.Where(o=>o.Value.IsChecked==true).Select(o=>o.Key).ToList();}
  string[] Listed(){return primary.Text.Split(new[]{',',' ',';','\r','\n'},StringSplitOptions.RemoveEmptyEntries);}
@@ -251,6 +300,7 @@ class Start {
  }
  void Finish(){
   var chosen=Chosen();
+  if(adding){FinishAdded(chosen);return;}
   try{
    Fail("");
    if(chosen.Count>33)throw new Exception("Choose up to 33 subnets.");
@@ -267,6 +317,15 @@ class Start {
    running=false;
    if(Profile.Load()&&Profile.Ready)w.DialogResult=true;else Stop("Setup isn't finished. Try again.");
   },Stop);
+ }
+ void FinishAdded(List<string> chosen){
+  for(int i=0;i<chosen.Count;i++){
+   string clash=chosen.Take(i).FirstOrDefault(c=>Crosses(chosen[i],new[]{c}));
+   if(clash!=null){Fail(chosen[i]+" overlaps "+clash+". Turn one of them off.");return;}
+  }
+  if(chosen.Count==0&&!changed){w.DialogResult=true;return;}
+  Fail("");((UIElement)w.FindName("choose")).IsEnabled=ok.IsEnabled=false;running=true;Busy("Approve the Windows prompt to add the routes.",false);
+  Run("Subnets"+(chosen.Count==0?"":" -List "+string.Join(",",chosen)),delegate{running=false;w.DialogResult=true;},Stop);
  }
  void Stop(string e){
   running=false;timer.Stop();clock.Stop();elapsed.Text="";((UIElement)w.FindName("choose")).IsEnabled=ok.IsEnabled=true;See((UIElement)w.FindName("work"),false);Fail(e);

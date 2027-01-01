@@ -104,7 +104,9 @@ function PinHost([string]$known="$env:USERPROFILE\.ssh\known_hosts"){
 function Ask($request){
  $null=HostOf $Gate
  $ErrorActionPreference='Continue'
- $raw=$request | ConvertTo-Json -Compress -Depth 6 | & "$bin\ssh.exe" -F none -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=6 -i "$user\Key\DualNet-Policy-v1" "dualnet@$Gate" 2>$null
+ # PowerShell pipes text to programs as ASCII, so other letters in names go as JSON escapes.
+ $json=[regex]::Replace(($request | ConvertTo-Json -Compress -Depth 6),'[^\x00-\x7f]',{param($m)'\u{0:x4}' -f [int][char]$m.Value})
+ $raw=$json | & "$bin\ssh.exe" -F none -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=6 -i "$user\Key\DualNet-Policy-v1" "dualnet@$Gate" 2>$null
  $ErrorActionPreference='Stop'
  $answer=try{($raw -join "`n") | ConvertFrom-Json}catch{}
  if(!$answer){throw 'The gateway VM is not answering. Check that it is running in Hyper-V.'}
@@ -121,7 +123,7 @@ function Create {
 }
 function First {
  # The gateway's single-network commands act on the same one.
- @((Ask @{op='status'}).tailnets | Sort-Object {!$_.main})[0]
+ @((Ask @{op='status'}).tailnets | Sort-Object {!$_.main},id)[0]
 }
 function Login {
  $t=First
@@ -132,10 +134,16 @@ function Login {
 function Poll {
  $t=First
  if(!$t){throw 'The gateway has no network yet.'}
+ Tell $t @()
+}
+# "Same" means that Windows or another network on the gateway already uses this tailnet.
+function Tell($t,$others){
  $state=$t.state
  if($state -eq 'Running'){
   $mine=try{& "$env:ProgramFiles\Tailscale\tailscale.exe" status --json 2>$null | Out-String | ConvertFrom-Json}catch{}
   if($mine.CurrentTailnet.Name -and $mine.CurrentTailnet.Name -eq $t.tailnet){$state='Same'}
+  if($t.tailnet -and $t.tailnet -in @($others | ForEach-Object tailnet)){$state='Same'}
+  if($state -eq 'Running' -and @($t.inactive.PSObject.Properties.Value) -contains 'different-account'){$state='Different'}
  }
  "state=$state";"url=$($t.loginUrl)";"tailnet=$($t.tailnet)";"address=$($t.address)"
  "subnets=$(@($t.available | Where-Object {[int]$_.Split('/')[1] -le 30}) -join ',')"

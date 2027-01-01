@@ -62,6 +62,8 @@ function Routes {
  if($Action -eq 'StopRoutes'){
    & "$PSScriptRoot\AtHome.ps1" Remove
    if(Test-Path "$env:ProgramFiles\DualNetAtHome\AtHome.ps1"){throw 'Could not remove the at-home task'}
+   & "$PSScriptRoot\Networks.ps1" Uninstall
+   if(Test-Path "$env:ProgramFiles\DualNetNetworks\Networks.ps1"){throw 'Could not remove the task for added networks'}
  }
  foreach($kind in 'Home','Devices','Subnets'){
     if($kind -eq 'Subnets' -and $Action -ne 'StopRoutes'){continue}
