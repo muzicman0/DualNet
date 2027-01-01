@@ -371,7 +371,7 @@ partial class Desktop {
   window.Width=Math.Min(window.Width,SystemParameters.WorkArea.Width-40);window.Height=Math.Min(window.Height,SystemParameters.WorkArea.Height-40);
   for(int i=0;i<Networks.Names.Length;i++)networks.Add(new NetworkItem(i,Networks.Names[i]));
   yes=Badge(0,109,95);no=Badge(190,105,20);maintenanceIcon=Badge(114,67,179);
-  window.Icon=Imaging.CreateBitmapSourceFromHIcon(yes.Handle,Int32Rect.Empty,BitmapSizeOptions.FromEmptyOptions());
+  using(var s=System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("DualNet.ico"))window.Icon=BitmapFrame.Create(s,BitmapCreateOptions.None,BitmapCacheOption.OnLoad);
   foreach(var name in new[]{"Overview","Devices","Subnets","Settings"}){var page=name;Get<RadioButton>("nav"+page).Checked+=delegate{Go(page);};}
   OnClick("noticeClose",delegate{Quiet();});
   OnClick("noticeAction",delegate{var work=noticeRun;Quiet();if(work!=null)work();});

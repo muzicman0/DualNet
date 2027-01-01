@@ -17,7 +17,7 @@ $sources='Desktop','Devices','Subnets','Connections','Added','Model','Theme','Wi
 $views='Theme','Shell','Dialog','Wizard','Start' | ForEach-Object {"/resource:src\ui\$_.xaml,ui.$_.xaml"}
 $wpf=Join-Path (Split-Path $cc) WPF
 $libs='PresentationFramework','PresentationCore','WindowsBase' | ForEach-Object {"/r:$wpf\$_.dll"}
-& $cc /nologo /optimize+ /codepage:65001 /platform:x64 /target:winexe /win32manifest:src\App.manifest /win32icon:src\DualNet.ico /out:payload\DualNet.exe /r:System.Xaml.dll $libs $views $sources
+& $cc /nologo /optimize+ /codepage:65001 /platform:x64 /target:winexe /win32manifest:src\App.manifest /win32icon:src\DualNet.ico /resource:src\DualNet.ico,DualNet.ico /out:payload\DualNet.exe /r:System.Xaml.dll $libs $views $sources
 if($LASTEXITCODE){throw 'Application build failed'}
 Sign-ReleaseFile 'payload\DualNet.exe'
 $resources=@()
