@@ -100,10 +100,10 @@ partial class Desktop {
  internal void Maintained(bool success,string output){
   maintenanceAfter=DateTime.UtcNow.AddMinutes(15);
   int newline=output.IndexOf('\n');string flag=newline>=0?output.Substring(0,newline).Trim():"";
-  bool valid=success&&(flag=="normal"||flag=="attention"||flag=="helper");
-  if(valid){maintenanceAttention=flag!="normal";helperOld=flag=="helper";output=output.Substring(newline+1);}
+  bool valid=success&&(flag=="normal"||flag=="attention"||flag=="helper"||flag=="waiting");
+  if(valid){maintenanceAttention=flag=="attention"||flag=="helper";helperOld=flag=="helper";output=output.Substring(newline+1);}
   else output="Check the Windows Tailscale client and the gateway connection, then try again.";
-  Get<TextBlock>("maintenanceText").Text=!valid?"Status unavailable":maintenanceAttention?"Needs attention":"No action needed";
+  Get<TextBlock>("maintenanceText").Text=!valid?"Status unavailable":maintenanceAttention?"Needs attention":flag=="waiting"?"The gateway restarts overnight":"No action needed";
   bool show=wantDetails;wantDetails=false;Summarize();State();
   if(show&&Theme.Open==0)Theme.Tell(window,valid?"Updates and maintenance":"Status unavailable",output);
  }

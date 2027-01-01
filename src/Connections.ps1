@@ -76,8 +76,15 @@ function StateOf($secondary){
 function ReleaseNumber([string]$version) {
  return [regex]::Match($version, '\d+\.\d+\.\d+').Value
 }
+# True once a restart has waited a week, because a PC that sleeps every night never gives the gateway one.
+function LongWait([bool]$waiting) {
+ $seen="$root\restart-waiting"
+ if(!$waiting){if(Test-Path $seen){Remove-Item -LiteralPath $seen -ErrorAction Ignore};return $false}
+ if(!(Test-Path $seen)){try{[IO.File]::WriteAllText($seen,'')}catch{};return $false}
+ (Get-Item -LiteralPath $seen).LastWriteTime -lt (Get-Date).AddDays(-7)
+}
 function MaintenanceReport([string]$desktopVersion) {
- $attention=$false;$old=$false
+ $attention=$false;$old=$false;$waits=$false
  $bundledHelperVersion='0.7.0'
  $bundledGatewayVersion='1.2.1'
  $lines=@("DualNet Desktop $desktopVersion")
@@ -145,15 +152,17 @@ function MaintenanceReport([string]$desktopVersion) {
      $lines+="$($gateway.debianUpdates) other APT package update(s) available."
    }else{$lines+='No other APT package updates found.'}
    $lines+='Debian update checks use the VM''s cached package lists.'
+   $late=LongWait ([bool]$gateway.rebootRequired)
    if($gateway.rebootRequired){
-     $attention=$true
-     $lines+=if($gateway.autoUpdate){'Gateway restart required. It restarts by itself overnight if this PC is on.'}else{'Gateway reboot required. Reboot during a maintenance window.'}
+     if(!$gateway.autoUpdate){$attention=$true;$lines+='Gateway reboot required. Reboot during a maintenance window.'}
+     elseif($late){$attention=$true;$lines+='The gateway has waited over a week for its overnight restart. Leave this PC on overnight, or restart the DualNet-Gateway VM in Hyper-V Manager.'}
+     else{$waits=$true;$lines+='The gateway restarts by itself overnight if this PC is on. You don''t need to do anything.'}
    }elseif($gateway.differentBootKernel){
      $attention=$true
      $lines+="Gateway reboot suggested. The default kernel is $($gateway.bootKernel) and the running kernel is $($gateway.runningKernel)."
    }else{$lines+='No gateway reboot signal detected.'}
  }
- if($old){'helper'}elseif($attention){'attention'}else{'normal'}   # helper also means attention.
+ if($old){'helper'}elseif($attention){'attention'}elseif($waits){'waiting'}else{'normal'}   # helper also means attention.
  $lines
 }
 function Native($verb){

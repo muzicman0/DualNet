@@ -171,3 +171,23 @@ try{
  Assert ($k.Count -eq 2 -and $k["192.168.1.1 $mac"] -and !$k["10.0.0.1 $mac"]) 'misread the router list'
 }finally{Remove-Item -LiteralPath $list}
 'At-home routing, roaming, sleep and yielding passed'
+# What asks for attention in Settings.
+& {
+ $root=Join-Path ([IO.Path]::GetTempPath()) ("DualNet-test-"+[guid]::NewGuid());$null=New-Item -ItemType Directory $root
+ $exe='FakeTailscale';$ssh='FakeGateway';$opts=@();$dest='x'
+ function FakeTailscale {'{"Version":"1.2.3","ClientVersion":{"RunningLatest":true}}'}
+ function FakeGateway {$report | ConvertTo-Json}
+ function Expect([string]$flag,[string]$when){$got=@(MaintenanceReport '0.7.0')[0];if($got -ne $flag){throw "Maintenance, ${when}: $got instead of $flag"}}
+ $report=@{helperVersion='0.7.0';gatewayVersion='99.0.0';autoUpdate=$true;updateFailed=$false;debianUpdates=0;tailscaleInstalled='1.2.3';rebootRequired=$false}
+ try{
+  Expect 'normal' 'up to date'
+  $report.rebootRequired=$true;Expect 'waiting' 'restart tonight';Expect 'waiting' 'asked again'
+  (Get-Item "$root\restart-waiting").LastWriteTime=(Get-Date).AddDays(-8);Expect 'attention' 'restart is a week late'
+  $report.rebootRequired=$false;Expect 'normal' 'restarted'
+  $report.rebootRequired=$true;Expect 'waiting' 'the next restart starts a new week'
+  $report.updateFailed=$true;Expect 'attention' 'update failed';$report.updateFailed=$false
+  $report.autoUpdate=$false;Expect 'attention' 'restart by hand';$report.autoUpdate=$true
+  $report.gatewayVersion='1.0.0';Expect 'helper' 'old helper'
+ }finally{Remove-Item -LiteralPath $root -Recurse -Force}
+ 'Maintenance attention passed'
+}
