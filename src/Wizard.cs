@@ -8,6 +8,7 @@ static class Wizard {
  internal static bool Show(Window owner){
   string warning=Profile.TryImport();
   bool locked=Profile.Installed;
+  if(!locked){bool manual;if(Start.Show(owner,out manual))return true;if(!manual)return false;}
   var w=Theme.Window("Wizard");
   if(owner!=null&&owner.IsVisible){w.Owner=owner;w.WindowStartupLocation=WindowStartupLocation.CenterOwner;}
   Func<string,TextBox> box=n=>(TextBox)w.FindName(n);

@@ -79,6 +79,7 @@ function ReleaseNumber([string]$version) {
 function MaintenanceReport([string]$desktopVersion) {
  $attention=$false
  $bundledHelperVersion='0.7.0'
+ $bundledGatewayVersion='1.1.0'
  $lines=@("DualNet Desktop $desktopVersion")
  $windowsVersion=''
  try{
@@ -111,11 +112,13 @@ function MaintenanceReport([string]$desktopVersion) {
      $lines+='The gateway responds but maintenance status is unavailable. Choose Settings > Update gateway helper.'
    }else{$lines+='Gateway maintenance status is unavailable. Check the VM and pairing.'}
  }else{
-   $lines+="Gateway helper $($gateway.helperVersion)"
-   if([version]$gateway.helperVersion -lt [version]$bundledHelperVersion){
+   # One-click gateways run a newer program that reports its own version.
+   if($gateway.gatewayVersion){$installed=$gateway.gatewayVersion;$bundled=$bundledGatewayVersion}else{$installed=$gateway.helperVersion;$bundled=$bundledHelperVersion}
+   $lines+="Gateway helper $installed"
+   if([version]$installed -lt [version]$bundled){
      $attention=$true
      $lines+='A newer helper is included with this desktop. Use Settings > Update gateway helper.'
-   }elseif($gateway.helperVersion -ne $bundledHelperVersion){
+   }elseif($installed -ne $bundled){
      $lines+='The gateway helper is newer than the one bundled with this desktop.'
    }
    $linuxVersion=ReleaseNumber $gateway.tailscaleInstalled
@@ -181,6 +184,14 @@ function BootVM {
  }
  if($vm.State -in 'Off','Saved'){Start-VM -VM $vm | Out-Null}
 }
+function SignIn {
+ $json="$pf\DualNetGateway\setup.json"
+ if(!(Test-Path $json) -or (Get-Content $json -Raw | ConvertFrom-Json).Kind -ne 'cloud'){throw 'Sign in to Tailscale from the Debian console, then reconnect.'}
+ $link=(& "$PSScriptRoot\Gateway.ps1" Login -Gate $gw -Name Secondary) -join ''
+ if($link -notmatch '^url=(https://login\.tailscale\.com/[\w/?=&.%-]+)$'){throw 'The gateway could not open a sign-in page. Try again in a minute.'}
+ Start-Process $Matches[1]
+ throw 'Sign in to your second network in the browser, then switch it on again.'
+}
 function SetConnection($Mode){
  $secondary=$Mode.StartsWith('Secondary')
  $up=$Mode.EndsWith('Up')
@@ -192,7 +203,7 @@ function SetConnection($Mode){
     Admin Boot
     for($i=0;$i -lt 15 -and $before -eq 'Unavailable';$i++){Start-Sleep 2;$before=StateOf $true}
   }
-  if($before -eq 'Sign in'){throw 'Sign in to Tailscale from the Debian console, then reconnect.'}
+  if($before -eq 'Sign in'){SignIn}
   if($before -in 'Wrong gateway','Unavailable'){throw 'Cannot verify gateway. Check the VM and SSH pairing.'}
   if(!$cfg[3]){throw 'Pair the gateway first.'}
   Control check

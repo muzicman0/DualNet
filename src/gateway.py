@@ -8,12 +8,14 @@ forwarding that is not listed. A missing tailnet therefore never falls back to
 another tailnet or to the internet uplink.
 
 Windows talks to this program through one restricted SSH key. Each request is
-a JSON object on standard input, for example {"op": "status"}.
+a JSON object on standard input, for example {"op": "status"}. Desktop versions
+that know one gateway network send the older named commands instead.
 """
 import concurrent.futures, contextlib, ipaddress, json, os, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
-VERSION = '1.0.0'
+VERSION = '1.1.0'
+OLD_API = '0.7.0'     # Version of the single-network helper whose commands are also answered.
 PROGRAM = Path('/usr/local/sbin/dualnet-gateway')
 CONFIG = Path('/etc/dualnet/gateway.json')
 STATE = Path('/var/lib/dualnet')
@@ -452,7 +454,8 @@ def op_status(cfg, req):
             'health': (status.get('Health') or [])[:5],
             'available': sorted(r if '/' in r else r + '/32' for r in routes
                                 if any(ipaddress.ip_network(r).subnet_of(p) for p in PRIVATE)),
-            'subnets': t['subnets'], 'peers': t['peers'], 'inactive': result[t['id']][1]})
+            'main': t.get('main'), 'subnets': t['subnets'], 'peers': t['peers'],
+            'inactive': result[t['id']][1]})
     return {'version': VERSION, 'tailnets': rows}
 
 
@@ -508,6 +511,7 @@ def op_login(cfg, req):
     if req.get('change') is True:
         # Another account may reach different machines, so its approvals start empty.
         t.update(tailnet=None, subnets=[], peers=[])
+        t.pop('main', None)
         save(cfg)
         sync(cfg)
         tailscale(ident, 'logout', timeout=20, check=False)
@@ -573,6 +577,25 @@ def op_policy(cfg, req):
     return {'inactive': {k: v[1] for k, v in result.items()}}
 
 
+def op_main(cfg, req):
+    """Choose the subnet that the older commands leave out of their lists."""
+    t = find(cfg, req)
+    chosen = str(address(req.get('subnet'), ipaddress.IPv4Network))
+    if chosen not in read_tailnet(t)[1]:
+        raise Refused('%s does not offer %s right now.' % (t['name'], chosen))
+    change(cfg, t, subnets=[chosen] + [n for n in t['subnets'] if n not in (chosen, t.get('main'))])
+    t['main'] = chosen
+    save(cfg)
+    return {'id': t['id'], 'inactive': sync(cfg)[1][t['id']][1]}
+
+
+def change(cfg, t, **new):
+    """Replace part of one network's approvals after checking them against all the others."""
+    wanted = {x['id']: {'subnets': x['subnets'], 'peers': x['peers']} for x in cfg['tailnets']}
+    wanted[t['id']].update(new)
+    t.update(validate(cfg, wanted)[t['id']])
+
+
 def op_maintenance(cfg, req):
     """Read-only, from cached package data."""
     def ask(*args):
@@ -593,7 +616,8 @@ def op_maintenance(cfg, req):
 
 
 OPS = {'status': op_status, 'inventory': op_inventory, 'add': op_add, 'rename': op_rename, 'login': op_login,
-       'up': op_up, 'down': op_down, 'remove': op_remove, 'policy': op_policy, 'maintenance': op_maintenance}
+       'up': op_up, 'down': op_down, 'remove': op_remove, 'policy': op_policy, 'main': op_main,
+       'maintenance': op_maintenance}
 
 
 def request(raw):
@@ -613,6 +637,79 @@ def request(raw):
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e:
         print('Request failed: %r %s' % (e, getattr(e, 'stderr', '')), file=sys.stderr)
         return {'ok': False, 'error': 'The gateway could not finish that. Check its status and try again.'}
+
+
+# --- Commands of the single-network desktop -------------------------------
+
+def old_policy(cfg, t, raw):
+    try:
+        lines = raw.decode('ascii').splitlines()
+    except ValueError:
+        raise Refused('Invalid policy.') from None
+    if len(raw) > 65536 or len(lines) < 2 or lines[-1] != 'END':
+        raise Refused('Incomplete policy.')
+    kind, rows = lines[0], [x for x in lines[1:-1] if x]
+    if kind == 'DUALNET-LANS-1':
+        main = [t['main']] if t.get('main') else []
+        if not set(rows) <= read_tailnet(t)[1]:
+            raise Refused('Only subnets that the network offers now can be allowed.')
+        change(cfg, t, subnets=main + [n for n in rows if n not in main])
+    elif kind == 'DUALNET-V2':
+        port = r'(-|[0-9]{1,5}(?:,[0-9]{1,5})*)'
+        peers = []
+        for row in rows:
+            m = re.fullmatch(r'([A-Za-z0-9_-]{1,80})\t([0-9.]{7,15})\t' + port + r'\t' + port, row)
+            if not m:
+                raise Refused('Invalid device.')
+            tcp, udp = [[] if x == '-' else [int(n) for n in x.split(',')] for x in m.group(3, 4)]
+            peers.append({'id': m[1], 'ip': m[2], 'tcp': tcp, 'udp': udp})
+        change(cfg, t, peers=peers)
+    else:
+        raise Refused('Unsupported policy.')
+    save(cfg)
+    sync(cfg)
+    return 'Gateway policy updated.'
+
+
+def old_command(cfg, command, raw=b''):
+    """Answer one older command for the network that holds the main subnet."""
+    if command == 'maintenance':
+        report = op_maintenance(cfg, {})
+        return json.dumps({**report, 'helperVersion': OLD_API, 'gatewayVersion': report['version']})
+    if not cfg['tailnets']:
+        raise Refused('No network has been added yet.')
+    t = next((x for x in cfg['tailnets'] if x.get('main')), cfg['tailnets'][0])
+    if command == 'policy':
+        return old_policy(cfg, t, raw)
+    if command == 'connection-check':
+        return 'OK'
+    if command in ('connection-up', 'connection-down'):
+        (op_up if command == 'connection-up' else op_down)(cfg, {'id': t['id']})
+        return 'OK'
+    status, routes = read_tailnet(t)
+    if status.get('BackendState') == 'Unavailable':
+        raise Refused('%s is not running.' % t['name'])
+    if command == 'inventory':
+        return json.dumps(status)
+    return json.dumps([{'dst': n, 'dev': 'tailscale0'} for n in sorted(routes)])
+
+
+OLD_COMMANDS = ('inventory', 'networks', 'policy', 'connection-up', 'connection-down', 'connection-check', 'maintenance')
+
+
+def old_request(command, read):
+    """Return (succeeded, text). Only 'policy' reads input, because the others may leave it open."""
+    try:
+        if command not in OLD_COMMANDS:
+            raise Refused('Unsupported DualNet operation.')
+        raw = read() if command == 'policy' else b''
+        with locked():
+            return True, old_command(load(), command, raw)
+    except Refused as e:
+        return False, str(e)
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e:
+        print('Request failed: %r %s' % (e, getattr(e, 'stderr', '')), file=sys.stderr)
+        return False, 'The gateway could not finish that. Check its status and try again.'
 
 
 # --- Installation --------------------------------------------------------
@@ -669,7 +766,7 @@ def interface(raw):
 
 
 def install(uplink, lan, gate, hostname, key):
-    """Install or update. Existing tailnets and approvals are kept."""
+    """Install or reinstall. Existing tailnets and approvals are kept."""
     gate = address(gate, ipaddress.IPv4Address)
     net = ipaddress.ip_interface('%s/30' % gate).network
     if gate != net[2] or not any(gate in p for p in PRIVATE):
@@ -687,12 +784,6 @@ def install(uplink, lan, gate, hostname, key):
     CONFIG.parent.mkdir(mode=0o755, exist_ok=True)
     STATE.mkdir(mode=0o700, exist_ok=True)
     save(cfg)
-    write(PROGRAM, Path(__file__).read_text(), 0o755)
-    for name, text in SERVICES.items():
-        write(UNITS / name, MARK + '\n' + text, 0o644)
-    rule = MARK + '\n%s ALL=(root) NOPASSWD: %s request\n' % (USER, PROGRAM)
-    run('/usr/sbin/visudo', '-cf', '-', data=rule)
-    write(SUDOERS, rule, 0o440)
     ssh = Path(user.pw_dir, '.ssh')
     ssh.mkdir(mode=0o700, exist_ok=True)
     keys = ssh / 'authorized_keys'
@@ -701,6 +792,19 @@ def install(uplink, lan, gate, hostname, key):
     write(keys, '\n'.join([x for x in old if x.strip() and not x.endswith(' DualNet-Gateway')] + [line]) + '\n', 0o600)
     for path in (ssh, keys):
         os.chown(path, user.pw_uid, user.pw_gid)
+    deploy()
+
+
+def deploy():
+    """Put this version of the program in place. Also used alone to update it."""
+    load()
+    write(PROGRAM, Path(__file__).read_text(), 0o755)
+    for name, text in SERVICES.items():
+        write(UNITS / name, MARK + '\n' + text, 0o644)
+    rule = MARK + '\nDefaults!%s env_keep += "SSH_ORIGINAL_COMMAND"\n%s ALL=(root) NOPASSWD: %s request\n' % (
+        PROGRAM, USER, PROGRAM)
+    run('/usr/sbin/visudo', '-cf', '-', data=rule)
+    write(SUDOERS, rule, 0o440)
     # The packaged instance would share the host's routes, so it stays off.
     systemctl('disable', '--now', 'tailscaled.service', check=False)
     systemctl('mask', 'tailscaled.service', check=False)
@@ -729,6 +833,11 @@ def main(args):
         raise SystemExit('Requires root')
     mode, rest = (args or [''])[0], args[1:]
     if mode == 'request' and not rest:
+        old = os.environ.get('SSH_ORIGINAL_COMMAND', '').strip()
+        if old:
+            good, text = old_request(old, lambda: sys.stdin.buffer.read(65537))
+            print(text, file=sys.stdout if good else sys.stderr)
+            return 0 if good else 1
         answer = request(sys.stdin.buffer.read(65537))
         print(json.dumps(answer))
         return 0 if answer['ok'] else 1
@@ -738,6 +847,8 @@ def main(args):
         namespace_up(load(), rest[0]) if mode == 'net-up' else namespace_down(rest[0])
     elif mode == 'finalize' and not rest:
         finalize()
+    elif mode == 'update' and not rest:
+        deploy()
     elif mode == 'install' and len(rest) == 5:
         try:
             install(*rest)

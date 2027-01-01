@@ -103,6 +103,14 @@ try{
  Validate
  if($Action -eq 'Upgrade'){
    if(!(Test-Path "$root\Key\paired")){throw 'Pair first'}
+   $json="$env:ProgramFiles\DualNetGateway\setup.json"
+   $made=if(Test-Path $json){Get-Content $json -Raw | ConvertFrom-Json}
+   if($made.Kind -eq 'cloud' -and $made.Gate -eq $cfg[2]){
+     Write-Host 'Updating the gateway program, Debian and Tailscale. Approve the Windows prompt to continue.'
+     $out=& "$PSScriptRoot\Gateway.ps1" Update
+     if($LASTEXITCODE){throw ($out -join ' ')}
+     return
+   }
    Write-Host 'Update the restricted helper to allow Tailscale up and down with the existing key.'
    Write-Host 'Close this window to cancel before sudo approves the update.'
    Write-Host 'To continue, enter your Debian login password if prompted, then approve the update with sudo.'

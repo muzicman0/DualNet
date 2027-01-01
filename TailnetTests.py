@@ -175,3 +175,48 @@ for bad in (('172.30.77.1', 'dualnet'), ('8.8.8.10', 'dualnet'), ('172.30.77.2',
     refused(gw['install'], 'uplink', 'transit', *bad, 'ssh-ed25519 ' + 'A' * 68)
 refused(gw['install'], 'uplink', 'transit', '172.30.77.2', 'dualnet', 'ssh-rsa AAAA')
 print('Requests passed.')
+
+# The single-network desktop's commands act on the network that holds the main subnet.
+one = {**deepcopy(CFG), 'tailnets': [net('t1', 'Work'), net('t2', 'Home', main='192.168.50.0/24', subnets=['192.168.50.0/24'])]}
+home = {'BackendState': 'Running', 'Self': {'TailscaleIPs': ['100.70.0.1']}}
+offered = {'192.168.50.0/24', '10.60.0.0/24', '10.61.0.0/24', '100.100.100.100'}
+saved, fake, reads = [], Recorder(), []
+stubs.update(run=fake, load=lambda: deepcopy(one), save=saved.append, read_tailnet=lambda t: (home, offered))
+
+
+def old(command, data=b''):
+    return gw['old_request'](command, lambda: reads.append(command) or data)
+
+
+with patch.dict(space, stubs):
+    for bad in ('shell', 'inventory; id', 'policy x', '__class__'):
+        assert not old(bad)[0]
+    assert json.loads(old('inventory')[1]) == home
+    assert {'dst': '10.60.0.0/24', 'dev': 'tailscale0'} in json.loads(old('networks')[1])
+    assert old('connection-check') == (True, 'OK') and not fake.calls
+    assert old('connection-down') == (True, 'OK')
+    assert fake.calls == [('/usr/bin/tailscale', '--socket=/run/dualnet-t2/s', 'down')]
+    report = json.loads(old('maintenance')[1])
+    assert report['helperVersion'] == gw['OLD_API'] and report['gatewayVersion'] == gw['VERSION']
+    assert not reads and not saved          # Nothing waited for input.
+    # Both policy forms change only their own half, and the main subnet always stays.
+    assert old('policy', b'DUALNET-LANS-1\r\n10.60.0.0/24\r\nEND\r\n')[0]
+    assert saved[-1]['tailnets'][1]['subnets'] == ['192.168.50.0/24', '10.60.0.0/24']
+    assert old('policy', b'DUALNET-LANS-1\nEND\n')[0] and saved[-1]['tailnets'][1]['subnets'] == ['192.168.50.0/24']
+    assert old('policy', b'DUALNET-V2\nnABC\t100.70.0.9\t22,443\t-\nEND\n')[0]
+    assert saved[-1]['tailnets'][1]['peers'] == [{'id': 'nABC', 'ip': '100.70.0.9', 'tcp': [22, 443], 'udp': []}]
+    assert saved[-1]['tailnets'][1]['subnets'] == ['192.168.50.0/24'] and saved[-1]['tailnets'][0] == one['tailnets'][0]
+    count = len(saved)
+    for bad in (b'', b'END', b'DUALNET-V2\n', b'DUALNET-V9\nEND', b'\xff\nEND', b'DUALNET-LANS-1\n10.99.0.0/24\nEND',
+                b'DUALNET-LANS-1\n100.100.100.100\nEND', b'DUALNET-V2\nnABC\t100.70.0.9\t-\t-\nEND',
+                b'DUALNET-V2\nnABC\t8.8.8.8\t22\t-\nEND', b'DUALNET-V2\nn;id\t100.70.0.9\t22\t-\nEND'):
+        assert not old('policy', bad)[0], bad
+    assert len(saved) == count
+    # Choosing another main subnet replaces the previous one.
+    assert ask({'op': 'main', 'id': 't2', 'subnet': '10.61.0.0/24'})['ok']
+    assert saved[-1]['tailnets'][1]['main'] == '10.61.0.0/24' and saved[-1]['tailnets'][1]['subnets'] == ['10.61.0.0/24']
+    for bad in ('10.99.0.0/24', '100.100.100.100', '10.61.0.1/24', None):
+        assert not ask({'op': 'main', 'id': 't2', 'subnet': bad})['ok'], bad
+with patch.dict(space, {**stubs, 'load': lambda: {**one, 'tailnets': []}}):
+    assert old('inventory') == (False, 'No network has been added yet.')
+print('Single-network commands passed.')

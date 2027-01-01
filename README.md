@@ -16,8 +16,8 @@ DualNet lets Windows apps use two Tailscale networks at the same time. The nativ
 
 ## Requirements
 
-- Windows 11 x64 with the Windows OpenSSH Client. On Pro, use guided Hyper-V setup or a prepared VirtualBox VM. On Home, use a prepared VirtualBox VM.
-- A Debian 13 guest dedicated to DualNet. The setup assistant guides provisioning, and Debian installation and Tailscale sign-in require operator input.
+- Windows 11 x64 with the Windows OpenSSH Client. On Pro, DualNet creates the Hyper-V gateway for you, or you can prepare a VirtualBox VM. On Home, use a prepared VirtualBox VM.
+- A Debian 13 guest dedicated to DualNet. One-click setup downloads and creates it. You only sign in to Tailscale.
 - Access to two tailnets and permission to route the selected networks. Routed subnets must not overlap between the two sides.
 - Administrator approval for Windows setup and sudo access in the gateway during provisioning or helper upgrades.
 
@@ -27,9 +27,9 @@ DualNet lets Windows apps use two Tailscale networks at the same time. The nativ
 
 ## Install or upgrade
 
-For a new install, sign in to your primary tailnet in Windows, build the installer as shown below, and run Setup.exe. Open DualNet and follow the setup assistant. See the [setup and removal guide](src/Guide.txt) for VM provisioning, pairing, routing, and cleanup.
+For a new install, sign in to your primary tailnet in Windows, build the installer as shown below, and run Setup.exe. Open DualNet and choose **Set up**. DualNet creates the gateway VM, opens the Tailscale sign-in page for your second network, and asks which subnet to use. If Hyper-V is off, DualNet offers to turn it on first. See the [setup and removal guide](src/Guide.txt) for VM provisioning, pairing, routing, and cleanup.
 
-For VirtualBox, prepare Debian with NAT and a dedicated host-only adapter, then choose **Use an existing VirtualBox Debian VM** in Network setup. Start the VM manually before connecting. This path has simulated test coverage and awaits an end-to-end test on Windows 11 Home. See the [VirtualBox instructions](src/Guide.txt).
+For VirtualBox, prepare Debian with NAT and a dedicated host-only adapter, then choose **Set up manually** and **Use an existing VirtualBox Debian VM**. Start the VM manually before connecting. This path has simulated test coverage and awaits an end-to-end test on Windows 11 Home. See the [VirtualBox instructions](src/Guide.txt).
 
 For an existing install, choose **Update / repair** in Setup. If you are upgrading from 0.4.x, open **Settings > Update gateway helper** once to enable the restricted connection commands. Installations with the updated helper can keep using it.
 
@@ -53,6 +53,7 @@ Run these commands from the repository root. The Python tests require Python 3.9
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\src\Assistant.ps1 Test
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\src\Subnets.ps1 Test
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\ConnectionTests.ps1
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\SetupTests.ps1
 python GatewayTests.py
 python TailnetTests.py
 (Start-Process .\Setup.exe -ArgumentList /verify -Wait -PassThru).ExitCode
