@@ -1,9 +1,9 @@
 # Networks added after setup. Each one is another tailnet inside the gateway VM that Gateway.ps1 created.
 # One Windows task routes all of their subnets and devices, apart from the tasks of the first gateway network.
-# Routes and Uninstall run elevated, Monitor runs as SYSTEM and the rest run as the user.
+# Routes, Names and Uninstall run elevated, Monitor runs as SYSTEM and the rest run as the user.
 # Errors are one sentence and exit code 1.
-param([ValidateSet('List','Add','Login','Poll','Subnets','Devices','Inventory','Up','Down','Rename','Remove','Routes','Uninstall','Monitor','Library')][string]$Do='List',
- [string]$Id,[string]$Label,[string]$List,[string]$Link,[switch]$Again)
+param([ValidateSet('List','Add','Login','Poll','Subnets','Devices','Inventory','Up','Down','Rename','Remove','NamesOn','NamesOff','UpdatesOn','UpdatesOff','Routes','Names','Uninstall','Monitor','Library')][string]$Do='List',
+ [string]$Id,[string]$Label,[string]$List,[string]$Link,[string]$Domains,[switch]$Again)
 $ErrorActionPreference='Stop'
 $dir="$env:ProgramFiles\DualNetNetworks"
 $task='DualNet-Networks-v1'
@@ -90,8 +90,10 @@ function Uninstall {
  foreach($f in 'Networks.ps1','Transit.ps1','gateway.txt','approved.txt','next.txt','last-error.txt','managed-by-setup'){if(Test-Path "$dir\$f"){Remove-Item -LiteralPath "$dir\$f"}}
  if((Test-Path $dir) -and !(Get-ChildItem -LiteralPath $dir -Force)){Remove-Item -LiteralPath $dir}
 }
+function Names {$script:Gate=$Link;SetRules $Domains}
 function Routes {
  $null=HostOf $Link
+ if($Domains){Names}
  $want=@([IO.File]::ReadAllLines($List) | Where-Object {$_})
  foreach($p in $want){if(!(Routable $p)){throw "$p can't be routed."}}
  if(!$want.Count){Uninstall;return}
@@ -115,7 +117,7 @@ function Routes {
 
 # --- As the user ---------------------------------------------------------
 
-function Rows {,@((Ask @{op='status'}).tailnets)}
+function Rows {$script:answer=Ask @{op='status'};,@($script:answer.tailnets)}
 # The network from first-time setup has its own scripts and tasks. Everything else here was added.
 function MainId($rows){@($rows | Sort-Object {!$_.main},id)[0].id}
 function Pick($rows){
@@ -137,9 +139,15 @@ function WriteLines([string]$name,[string[]]$lines){
  [IO.File]::WriteAllLines("$user\$name.new",$lines,[Text.UTF8Encoding]::new($false))
  Move-Item -LiteralPath "$user\$name.new" "$user\$name" -Force
 }
+# The app's switches follow these files.
+function Mark([string]$name,[bool]$on){
+ if($on){if(!(Test-Path "$user\$name")){'1' | Set-Content "$user\$name"}}
+ elseif(Test-Path "$user\$name"){Remove-Item -LiteralPath "$user\$name"}
+}
 # What the app shows: id, name, state, tailnet, allowed subnets, offered subnets, problems, allowed devices.
 function Remember($rows){
  $first=MainId $rows
+ Mark 'auto-update' ([bool]$script:answer.autoUpdate)
  WriteLines 'added.tsv' @(foreach($t in $rows){
   if($t.id -eq $first){continue}
   $offered=@($t.available | Where-Object {$_ -and [int]$_.Split('/')[1] -le 30})
@@ -154,16 +162,36 @@ function Map($rows){
  foreach($t in $rows){$m[$t.id]=@{subnets=@($t.subnets);peers=@($t.peers)}}
  $m
 }
-# Asks Windows for approval only when the routes of the added networks change.
-function WindowsRoutes($map,[string]$first){
+# Asks Windows for approval only when the routes of the added networks or the device domains change.
+function WindowsRoutes($map,[string]$first,$rows){
  $want=@(foreach($k in $map.Keys){
   if($k -eq $first){continue}
   $map[$k].subnets;$map[$k].peers | ForEach-Object {"$($_.ip)/32"}
  }) | Where-Object {$_ -and $_ -ne '/32'} | Sort-Object -Unique
  $now=@(Get-Content "$dir\approved.txt" -ErrorAction SilentlyContinue | Where-Object {$_} | Sort-Object -Unique)
- if((@($want) -join ',') -eq ($now -join ',')){return}
+ $zones=if(Test-Path "$user\device-names"){ZonesOf @($rows | Where-Object {$map.ContainsKey($_.id)})}
+ $rules=if(!(RulesMatch $zones)){" -Domains $(if($zones){$zones}else{'none'})"}
+ if((@($want) -join ',') -eq ($now -join ',')){
+  if($rules){Elevated 'Networks.ps1' "Names -Link $Gate$rules"}
+  return
+ }
  WriteLines 'routes.next' @($want)
- Elevated 'Networks.ps1' ('Routes -Link '+$Gate+' -List "'+$user+'\routes.next"')
+ Elevated 'Networks.ps1' ('Routes -Link '+$Gate+' -List "'+$user+'\routes.next"'+$rules)
+}
+function Newer([string]$field){
+ if(!$script:answer.PSObject.Properties[$field]){throw 'The gateway needs an update first. Choose Update gateway helper, then try again.'}
+}
+function UseNames([bool]$on){
+ $rows=Rows
+ if($on){Newer 'autoUpdate'}   # Arrived together with device names.
+ Mark 'device-names' $on
+ try{WindowsRoutes (Map $rows) (MainId $rows) $rows}catch{Mark 'device-names' (!$on);throw}
+}
+function UseUpdates([bool]$on){
+ $null=Rows;Newer 'autoUpdate'
+ # The gateway's clock runs in UTC.
+ $null=Ask @{op='updates';on=$on;hour=[datetime]::Today.AddHours(2).ToUniversalTime().Hour}
+ Mark 'auto-update' $on
 }
 # Replaces one network's subnets or devices. The gateway takes every network's approvals at once.
 function Approve([string]$part,$items){
@@ -171,7 +199,7 @@ function Approve([string]$part,$items){
  $old=Map $rows;$new=Map $rows
  $new[$Id][$part]=@($items)
  $null=Ask @{op='policy';networks=$new}
- try{WindowsRoutes $new (MainId $rows)}
+ try{WindowsRoutes $new (MainId $rows) $rows}
  catch{$why=$_.Exception.Message;try{$null=Ask @{op='policy';networks=$old}}catch{};throw $why}
  Remember (Rows)
 }
@@ -215,14 +243,14 @@ function Switch-To([string]$verb,[string]$goal){
 function Remove {
  $rows=Rows;$t=Pick $rows;$map=Map $rows
  $map.Remove($Id)
- WindowsRoutes $map (MainId $rows)
+ WindowsRoutes $map (MainId $rows) $rows
  "signedOut=$((Ask @{op='remove';id=$Id;confirm=$t.name}).signedOut)"
  Remember (Rows)
 }
 
 if($Do -eq 'Library'){return}
 try{
- if($Do -notin 'Routes','Uninstall'){$Gate=@(Get-Content -LiteralPath "$user\desktop.ini")[2]}
+ if($Do -notin 'Routes','Names','Uninstall'){$Gate=@(Get-Content -LiteralPath "$user\desktop.ini")[2]}
  switch($Do){
   'List'{Remember (Rows)}
   'Add'{"id=$((Ask @{op='add';name=$Label}).id)"}
@@ -230,13 +258,17 @@ try{
   'Poll'{$rows=Rows;$t=Pick $rows;Tell $t @($rows | Where-Object id -ne $Id)}
   'Subnets'{Approve 'subnets' @($List -split ',' | Where-Object {$_})}
   'Devices'{Approve 'peers' @(PendingDevices)}
+  'NamesOn'{UseNames $true}
+  'NamesOff'{UseNames $false}
+  'UpdatesOn'{UseUpdates $true}
+  'UpdatesOff'{UseUpdates $false}
   'Up'{Switch-To 'up' 'Connected'}
   'Down'{Switch-To 'down' 'Disconnected'}
   'Rename'{$null=Pick (Rows);$null=Ask @{op='rename';id=$Id;name=$Label};Remember (Rows)}
   default{& $Do}
  }
 }catch{
- if($Do -eq 'Routes'){try{[IO.File]::WriteAllText("$root\progress.txt",'error|'+$_.Exception.Message)}catch{}}
+ if($Do -in 'Routes','Names'){try{[IO.File]::WriteAllText("$root\progress.txt",'error|'+$_.Exception.Message)}catch{}}
  $_.Exception.Message
  exit 1
 }

@@ -64,6 +64,9 @@ partial class Desktop {
    foreach(var s in n.Subnets)s.Editable=(n.Added?n.State=="Connected":found)&&!busy&&!devicesDirty&&s.UsedBy==null;
   }
   var refresh=Get<Button>("refresh");refresh.IsEnabled=idle&&AnyReady;refresh.Content=work=="devices"?"Refreshing...":"Refresh";
+  var why=Get<TextBlock>("refreshNote");
+  why.Text=busy||Gateway.State=="Checking"?"":devicesDirty||subnetsDirty?"To refresh, apply or discard your changes first.":AnyReady?"":"Refresh is unavailable because "+Gateway.Name+" isn't connected"+(Gateway.Cause==""?".":": "+Gateway.Cause.TrimEnd('.')+".");
+  Show(why,why.Text!="");
   var find=Get<Button>("findSubnets");find.IsEnabled=idle&&AnyReady;find.Content=work=="subnets"?"Checking...":"Check for new subnets";
   var item=Get<ListBox>("deviceList").SelectedItem as DeviceItem;var owner=item==null?Gateway:item.Network;
   bool editable=!busy&&!subnetsDirty&&Current(owner);
@@ -78,10 +81,11 @@ partial class Desktop {
   Get<Button>("discard").IsEnabled=!busy;
   var add=Get<Button>("addNetwork");add.IsEnabled=idle&&Gateway.State!="Checking"&&Gateway.State!="Unavailable"&&Gateway.State!="Wrong gateway";Show(add,testing||oneClick);
   foreach(var n in AddedOnes)n.CanChange=idle;
-  Get<Button>("upgrade").IsEnabled=Get<Button>("setup").IsEnabled=idle;
+  Get<Button>("upgrade").IsEnabled=Get<Button>("helperUpdate").IsEnabled=Get<Button>("setup").IsEnabled=idle;
   Get<ToggleButton>("optRouter").IsEnabled=idle&&Profile.Ready;
+  Get<ToggleButton>("optNames").IsEnabled=Get<ToggleButton>("optUpdates").IsEnabled=idle&&Gateway.State!="Checking"&&Gateway.State!="Unavailable"&&Gateway.State!="Wrong gateway";
   var maintenance=Get<Button>("maintenance");maintenance.IsEnabled=!busy&&!wantDetails;maintenance.Content=wantDetails?"Checking...":"View status";
-  Show(Get<UIElement>("settingsDot"),maintenanceAttention);
+  Show(Get<UIElement>("settingsDot"),maintenanceAttention);Show(Get<UIElement>("helperPrompt"),helperOld);
  }
 
  readonly bool oneClick=Profile.OneClick; // Only the gateway VM that setup creates can hold more networks.
@@ -135,6 +139,27 @@ partial class Desktop {
    ShowRouter();Poll();
   });
  }
+ // Settings that Networks.ps1 changes on the gateway or in Windows. Files in the data folder show what is on.
+ void GatewayOption(string name,string verb,string on,string off){
+  Show(Get<UIElement>(name+"Row"),testing||oneClick);
+  Get<ToggleButton>(name).Click+=delegate{
+   bool want=On(name);ShowGatewayOptions();
+   if(busy||testing||Dirty)return;
+   generation++;checking=false;busy=true;work="option";
+   if(name=="optNames")Alert("Approve the Windows prompt to continue.",false,"option");
+   State();
+   Script.Run("Networks.ps1",verb+(want?"On":"Off"),false,0,delegate(bool success,string output){
+    busy=false;work="";if(closing)return;
+    if(success)Alert(want?on:off,false,"option");else Alert(output==""?"The setting didn't change.":output,true,"option");
+    maintenanceAfter=DateTime.MinValue;ShowGatewayOptions();Poll();
+   });
+  };
+ }
+ void ShowGatewayOptions(){
+  if(testing||work=="option")return;
+  Get<ToggleButton>("optNames").IsChecked=File.Exists(PathTo("device-names"));
+  Get<ToggleButton>("optUpdates").IsChecked=File.Exists(PathTo("auto-update"));
+ }
  void ShowRouter(){
   if(work=="router"){Get<TextBlock>("routerText").Text="Waiting for Windows...";return;}
   bool on=Paths.RouterAtHome;string log=on?Paths.AtHomeLog():"";
@@ -180,7 +205,7 @@ partial class Desktop {
   }catch{routes.Add(Entry("Additional subnets","The saved list can't be read","warn"));}
   Describe(Gateway,routes,direct);
   PollAdded();
-  Ask();ShowRouter();
+  Ask();ShowRouter();ShowGatewayOptions();
 
   foreach(var d in devices)if(!d.Missing)d.Path=Route(d);
   string ready=string.Join("|",networks.Where(n=>n.State=="Connected").Select(n=>n.Verb+n.Id));
@@ -210,10 +235,15 @@ partial class Desktop {
     else{text=n.State+"...";tone="busy";settled=false;}
     break;
   }
-  // At home the router does the work, so a disconnected tunnel isn't a problem. The details still say why it's down.
+  // At home the router does the work, so a network that was turned off isn't a problem. A failed one still is: devices need it.
   n.Local=home&&settled&&n.State!="Connected"&&n.State!="Wrong gateway"&&routes.Count>0&&routes.All(r=>r.Local);
   n.Detail=n.Local?"You're at home, so this traffic uses your router instead of DualNet.\nDualNet connection: "+text:"";
-  if(n.Local){text="At home  ·  using your router";tone="ok";}
+  n.Cause=n.State=="Connected"?"":text;
+  bool chosen=n.State=="Disconnected"||n.State.StartsWith("Paused");
+  if(n.Local){
+   text="At home, using your router"+(chosen?"":"  ·  "+(n.State=="Offline"?"can't reach Tailscale":n.Cause.Substring(0,1).ToLowerInvariant()+n.Cause.Substring(1)));
+   tone=chosen?"ok":"warn";
+  }
   else if(home&&settled)text+="  ·  at home";
   n.Status=text;n.Tone=tone;n.Show(routes);n.Changed();
   foreach(var s in n.Subnets){
@@ -229,7 +259,7 @@ partial class Desktop {
    :networks.Any(n=>n.State=="Checking")?"Checking your networks...":networks.Any(n=>n.Tone=="busy")?"Updating your networks...":home?"You're at home"
    :off.Count==networks.Count?"Your networks are off":off.Count==1?off[0].Name+" is off":off.Count>1?off.Count+" networks are off":"You're connected";
   tray.Icon=maintenanceAttention?maintenanceIcon:networks.All(n=>n.Tone=="ok")?yes:no;
-  string summary=(maintenanceAttention?"Maintenance • ":"")+string.Join(" | ",networks.Select(n=>n.Name+" "+(n.Local?"at home":n.State)));
+  string summary=(maintenanceAttention?"Maintenance • ":"")+string.Join(" | ",networks.Select(n=>n.Name+" "+(n.Local&&n.Tone=="ok"?"at home":n.State)));
   tray.Text=summary.Substring(0,Math.Min(63,summary.Length));
  }
 
@@ -271,6 +301,8 @@ partial class Desktop {
   OnClick("homeYes",delegate{Remember(true);});OnClick("homeNo",delegate{Remember(false);});
   OnClick("homeButton",delegate{Remember(true);});OnClick("homeForget",delegate{ForgetHome();});
   Get<ToggleButton>("optRouter").Click+=delegate{UseRouter(!Paths.RouterAtHome);};
+  GatewayOption("optNames","Names","Device names are on. New devices can take about 15 seconds.","Device names are off.");
+  GatewayOption("optUpdates","Updates","The gateway now updates itself overnight.","Automatic updates are off.");
   var startup=Get<ToggleButton>("optStartup");
   try{using(var key=Registry.CurrentUser.OpenSubKey(run)){
    var old=key==null?null:key.GetValue("DualNetMonitor") as string;
@@ -280,7 +312,9 @@ partial class Desktop {
    try{AtSignIn(startup.IsChecked==true);}catch{startup.IsChecked=!startup.IsChecked;Alert("Windows didn't allow the sign-in setting to change.",true);}
   };
   OnClick("maintenance",delegate{if(testing)return;wantDetails=true;State();CheckLinks();});
-  OnClick("upgrade",delegate{if(!testing&&!busy&&!Dirty)Execute("Upgrade",null);});
+  foreach(var name in new[]{"upgrade","helperUpdate"})OnClick(name,delegate{if(!testing&&!busy&&!Dirty)Execute("Upgrade",null);});
+  Get<TextBlock>("helperText").Text="The gateway still runs the helper from an older version. Updating takes a few minutes, and connections may drop for a few seconds."+(testing||oneClick?" Windows asks for approval.":" It may ask for the Debian password.");
+  Get<TextBlock>("upgradeText").Text=testing||oneClick?"Setup normally does this when it updates DualNet. Also installs Tailscale and Debian updates.":"Needed once after some DualNet updates. May ask for the Debian password.";
   OnClick("setup",delegate{
    if(busy||Dirty||!Wizard.Show(window))return;
    LoadSubnets(null);checkAfter=next=DateTime.MinValue;Poll();

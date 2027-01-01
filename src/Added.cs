@@ -119,7 +119,7 @@ partial class Desktop {
   if(busy||Dirty||testing||Theme.Open>0)return;
   if(!Theme.Ask(window,"Remove "+n.Name+"?","This PC can no longer reach its subnets and devices, and the gateway signs out of it. Your other networks aren't affected.","Remove"))return;
   generation++;checking=false;busy=true;work="link";n.State="Removing";
-  if(n.Info.Subnets.Length+n.Info.Access.Count>0)Alert("Approve the Windows prompt to continue.",false,"link");
+  if(n.Info.Subnets.Length+n.Info.Access.Count>0||File.Exists(PathTo("device-names")))Alert("Approve the Windows prompt to continue.",false,"link");
   Poll();
   Script.Run("Networks.ps1","Remove -Id "+n.Id,false,0,delegate(bool success,string output){
    if(closing)return;

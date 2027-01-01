@@ -8,8 +8,8 @@ using Forms=System.Windows.Forms;
 // Connections.ps1 handles the first two networks and starts its status with "primary|secondary".
 // Networks.ps1 handles the added ones. Their states arrive in a file, and a second line says it is current.
 partial class Desktop {
- DateTime checkAfter=DateTime.MinValue,maintenanceAfter=DateTime.UtcNow.AddMinutes(1);
- bool maintenanceAttention,wantDetails,checking,retryGateway;
+ DateTime checkAfter=DateTime.MinValue,maintenanceAfter=DateTime.UtcNow.AddSeconds(15);
+ bool maintenanceAttention,helperOld,wantDetails,checking,retryGateway;
  int generation;
  readonly Queue<NetworkItem> queued=new Queue<NetworkItem>();
  NetworkItem Gateway{get{return networks[1];}}
@@ -89,7 +89,7 @@ partial class Desktop {
     if(success&&queued.Count>0){var other=queued.Dequeue();Execute(other.Verb+(mode.EndsWith("Up")?"Up":"Down"),other);return;}
     queued.Clear();checkAfter=DateTime.MinValue;
     if(upgrade){
-     if(success)maintenanceAfter=DateTime.MinValue;
+     if(success){maintenanceAfter=DateTime.MinValue;helperOld=false;}
      Alert(success?"Gateway helper updated.":"The gateway helper wasn't updated.",!success);
     }else if(!success)Alert(output==""?"Check the Tailscale client and the gateway.":output,true,"link");
     else Quiet("link");
@@ -97,11 +97,11 @@ partial class Desktop {
    Poll();
   });
  }
- void Maintained(bool success,string output){
+ internal void Maintained(bool success,string output){
   maintenanceAfter=DateTime.UtcNow.AddMinutes(15);
   int newline=output.IndexOf('\n');string flag=newline>=0?output.Substring(0,newline).Trim():"";
-  bool valid=success&&(flag=="normal"||flag=="attention");
-  if(valid){maintenanceAttention=flag=="attention";output=output.Substring(newline+1);}
+  bool valid=success&&(flag=="normal"||flag=="attention"||flag=="helper");
+  if(valid){maintenanceAttention=flag!="normal";helperOld=flag=="helper";output=output.Substring(newline+1);}
   else output="Check the Windows Tailscale client and the gateway connection, then try again.";
   Get<TextBlock>("maintenanceText").Text=!valid?"Status unavailable":maintenanceAttention?"Needs attention":"No action needed";
   bool show=wantDetails;wantDetails=false;Summarize();State();

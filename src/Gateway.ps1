@@ -1,7 +1,7 @@
-# One-click gateway setup. Build, HyperV, Upgrade and Connect run elevated; the rest run as the user.
+# One-click gateway setup. Build, HyperV, Upgrade, Helper and Connect run elevated; the rest run as the user.
 # Answers are key=value lines on standard output. Errors are one sentence and exit code 1.
-param([ValidateSet('Check','EnableHyperV','Create','Login','Poll','Choose','Update','Library','HyperV','Build','Upgrade','Connect')][string]$Mode='Check',
- [string]$Gate,[string]$Name,[string]$Subnet,[string]$Extra,[string]$Key,[string]$Device,[switch]$Change,[switch]$AtHome)
+param([ValidateSet('Check','EnableHyperV','Create','Login','Poll','Choose','Update','Library','HyperV','Build','Upgrade','Helper','Connect')][string]$Mode='Check',
+ [string]$Gate,[string]$Name,[string]$Subnet,[string]$Extra,[string]$Key,[string]$Device,[switch]$Change,[switch]$AtHome,[string]$Zones)
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $sys="$env:windir\System32"
@@ -37,6 +37,38 @@ function Elevated([string]$file,[string]$arguments){
 function NewKey([string]$path,[string]$label){
  & "$bin\ssh-keygen.exe" -q -t ed25519 -N '""' -C $label -f $path
  if($LASTEXITCODE){throw 'Could not create an SSH key.'}
+}
+
+# --- Device names --------------------------------------------------------
+
+# Windows sends lookups below a network's own domain to the gateway. Each of these rules carries this comment.
+$ruleMark='DualNet device names'
+function Rules {
+ foreach($r in Get-DnsClientNrptRule){
+  foreach($n in $r.Namespace){[pscustomobject]@{Zone="$n".TrimStart('.');Exact="$n" -notlike '.*';Own=$r.Comment -eq $ruleMark;Name=$r.Name;Server=@($r.NameServers) -join ','}}
+ }
+}
+# The domains to send. One that another program already handles, such as Tailscale on this PC, is left alone.
+function ZonesOf($rows){
+ $taken=@(Rules | Where-Object {!$_.Own -and !$_.Exact} | ForEach-Object Zone)
+ @($rows | ForEach-Object {"$($_.suffix)"} | Where-Object {(Zone $_) -and $_ -notin $taken} | Sort-Object -Unique) -join ','
+}
+function Zone([string]$s){$s -cmatch '^([a-z0-9-]{1,63}\.){1,6}(ts|tailscale)\.net$'}
+function RulesMatch([string]$zones){
+ $now=@(Rules | Where-Object Own | ForEach-Object {"$($_.Zone)=$($_.Server)"} | Sort-Object) -join ','
+ $now -eq (@($zones -split ',' | Where-Object {$_} | ForEach-Object {"$_=$Gate"} | Sort-Object) -join ',')
+}
+# Elevated. "none" removes every rule.
+function SetRules([string]$zones){
+ $null=HostOf $Gate
+ $want=@($zones -split ',' | Where-Object {$_ -and $_ -ne 'none'})
+ foreach($z in $want){if(!(Zone $z)){throw 'Invalid device domain.'}}
+ foreach($r in @(Rules | Where-Object Own)){
+  if($r.Zone -in $want -and $r.Server -eq $Gate){$want=@($want | Where-Object {$_ -ne $r.Zone});continue}
+  Remove-DnsClientNrptRule -Name $r.Name -Force
+ }
+ foreach($z in $want){Add-DnsClientNrptRule -Namespace ".$z" -NameServers $Gate -Comment $ruleMark -DisplayName 'DualNet'}
+ Clear-DnsClientCache
 }
 
 # --- As the user ---------------------------------------------------------
@@ -155,12 +187,16 @@ function Choose {
  $null=Ask @{op='main';id=$id;subnet=$Subnet}
  # The gateway replaces every network's approvals at once, so the others go back unchanged.
  $wanted=@{}
- foreach($t in (Ask @{op='status'}).tailnets){$wanted[$t.id]=@{subnets=@($t.subnets);peers=@($t.peers)}}
+ $rows=@((Ask @{op='status'}).tailnets)
+ foreach($t in $rows){$wanted[$t.id]=@{subnets=@($t.subnets);peers=@($t.peers)}}
  $wanted[$id].subnets=@($Subnet)+$more
  $null=Ask @{op='policy';networks=$wanted}
  [IO.File]::WriteAllLines("$user\subnets.next",[string[]]$more,[Text.Encoding]::ASCII)
+ # Device names start on. Running setup again keeps the choice made since.
+ if(!(Test-Path "$user\Key\paired")){'1' | Set-Content "$user\device-names"}
+ $zones=if(Test-Path "$user\device-names"){ZonesOf $rows}
  'paired' | Set-Content "$user\Key\paired"
- Elevated 'Gateway.ps1' ('Connect'+$(if($more -or (Test-Path "$env:ProgramFiles\DualNetSubnets\approved.txt")){' -Extra yes'})+$(if($AtHome){' -AtHome'}))
+ Elevated 'Gateway.ps1' ('Connect'+$(if($more -or (Test-Path "$env:ProgramFiles\DualNetSubnets\approved.txt")){' -Extra yes'})+$(if($AtHome){' -AtHome'})+$(if($zones){" -Gate $Gate -Zones $zones"}))
 }
 
 # --- Elevated ------------------------------------------------------------
@@ -414,11 +450,8 @@ function Build {
  Record @{Stage='Ready'}
  Step 100 'The gateway is ready'
 }
-function Upgrade {
- $s=Saved
- if($s.Kind -ne 'cloud' -or $s.Stage -ne 'Ready'){throw 'This gateway was not created by one-click setup.'}
- $script:Gate=$s.Gate
- Step 5 'Updating the gateway'
+# Puts the gateway program that came with this version of DualNet in place.
+function SendProgram {
  Push-Location "$root\admin"
  $ErrorActionPreference='Continue'
  try{& "$bin\scp.exe" -q -F none -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=known_hosts -o ConnectTimeout=8 -i admin "$PSScriptRoot\gateway.py" "dualnet-admin@${Gate}:gateway.py" 2>$null}
@@ -426,8 +459,25 @@ function Upgrade {
  if($LASTEXITCODE){throw 'The gateway VM is not answering. Connect the network, then try again.'}
  $null=Admin 'sudo /usr/bin/python3 -I ./gateway.py update'
  if($LASTEXITCODE){throw 'The gateway program could not be updated.'}
+}
+# Run by the installer. Only the program, because nobody is waiting for Debian's packages there.
+function Helper {
+ $s=Saved
+ if($s.Kind -ne 'cloud' -or $s.Stage -ne 'Ready'){return}
+ $script:Gate=$s.Gate
+ $pattern="(?m)^VERSION = '(\d+\.\d+\.\d+)'"
+ $has=[regex]::Match((@(Admin 'grep -m1 ^VERSION /usr/local/sbin/dualnet-gateway') -join "`n"),$pattern).Groups[1].Value
+ if(!$has){throw 'The gateway VM is not answering.'}
+ if([version]$has -lt [version][regex]::Match([IO.File]::ReadAllText("$PSScriptRoot\gateway.py"),$pattern).Groups[1].Value){SendProgram}
+}
+function Upgrade {
+ $s=Saved
+ if($s.Kind -ne 'cloud' -or $s.Stage -ne 'Ready'){throw 'This gateway was not created by one-click setup.'}
+ $script:Gate=$s.Gate
+ Step 5 'Updating the gateway'
+ SendProgram
  Step 40 'Updating Debian and Tailscale'
- $null=Admin 'sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confold upgrade'
+ $null=Admin 'sudo /usr/local/sbin/dualnet-gateway upgrade'
  if($LASTEXITCODE){throw 'The gateway program was updated, but its Debian packages were not. Check its internet connection.'}
  Step 100 'The gateway is up to date'
 }
@@ -446,6 +496,8 @@ function Connect {
  Step 70 'Applying your home router choice'
  if($AtHome){Part 'AtHome.ps1' 'Install' 'Windows could not set up your home router.'}
  elseif(Test-Path "$env:ProgramFiles\DualNetAtHome\AtHome.ps1"){Part 'AtHome.ps1' 'Remove' 'Windows could not turn off your home router.'}
+ # Everything else works without names, and the switch in Settings can add them later.
+ if($Zones){try{SetRules $Zones}catch{}}
  Step 100 'Finishing'
 }
 function HyperV {

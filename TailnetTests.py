@@ -1,7 +1,8 @@
 """Checks src/gateway.py. No root access, nftables, or network calls."""
-import json, re, runpy, subprocess
+import json, re, runpy, struct, subprocess, tempfile
 from contextlib import nullcontext
 from copy import deepcopy
+from pathlib import Path
 from unittest.mock import patch
 
 gw = runpy.run_path('src/gateway.py')
@@ -83,7 +84,93 @@ inside = gw['namespace_rules'](CFG, 't2')
 assert 'policy drop' in inside and 'uplink' not in inside and inside.count(' accept') == 2
 links = [gw['link'](t['id']) for t in CFG['tailnets']]
 assert len({x[0] for x in links}) == 3 and all(x[0].subnet_of(gw['LINKS']) for x in [gw['link']('t8'), *links])
+assert 'iifname "transit" ip saddr 172.30.77.1 udp dport 53 accept' in rules and rules.count('dport 53') == 1
 print('Firewall passed.')
+
+# Device names: only allowed devices answer, and only below the tailnet's own Tailscale domain.
+named = {'BackendState': 'Running', 'CurrentTailnet': {'Name': 'Work.example', 'MagicDNSSuffix': 'tail12.ts.net'}, 'Peer': {
+    'a': {'ID': 'nABC', 'DNSName': 'NAS.tail12.ts.net.', 'TailscaleIPs': ['100.94.1.2', 'fd7a::1']},
+    'b': {'ID': 'other', 'DNSName': 'laptop.tail12.ts.net.', 'TailscaleIPs': ['100.94.1.3']},
+    'c': {'ID': 'shared', 'DNSName': 'pc.tail99.ts.net.', 'TailscaleIPs': ['100.94.1.4']}}}
+usable = {'subnets': [], 'peers': [peer('100.94.1.2'), peer('100.94.1.4', ident='shared')]}
+assert gw['dns_suffix'](work, named) == 'tail12.ts.net'
+assert gw['device_names'](work, named, usable) == {'nas.tail12.ts.net': '100.94.1.2'}
+for other in ('com', 'ts.net', 'example.com', 'x.ts.net.evil.com', 'a b.ts.net', ''):
+    assert gw['dns_suffix'](work, {'CurrentTailnet': {'Name': 'Work.example', 'MagicDNSSuffix': other}}) == '', other
+# Another account never takes over the name, and a disconnected network keeps its own.
+home_ = {**net('t2', 'Home'), 'tailnet': {'name': 'Home.example', 'suffix': 'tail34.ts.net'}}
+assert gw['dns_suffix'](home_, named) == gw['dns_suffix'](home_, {'BackendState': 'Stopped'}) == 'tail34.ts.net'
+
+
+def question(name, kind=1, flags=0x0100, count=1, group=1):
+    labels = b''.join(bytes([len(x)]) + x.encode() for x in name.split('.') if x)
+    return struct.pack('>HHHHHH', 77, flags, count, 0, 0, 0) + labels + b'\0' + struct.pack('>HH', kind, group)
+
+
+zones = {'tail12.ts.net': {'nas.tail12.ts.net': '100.94.1.2'}, 'tail34.ts.net': {}}
+code = lambda data: gw['dns_reply'](data, zones)[3] & 15
+full = gw['dns_reply'](question('Nas.Tail12.ts.net'), zones)
+assert full[:2] == b'\0M' and full[2] & 0x84 == 0x84 and full[3] == 0x80 and full[-4:] == bytes([100, 94, 1, 2])
+assert struct.unpack('>HHHH', full[4:12]) == (1, 1, 0, 0) and len(full) == len(question('nas.tail12.ts.net')) + 16
+empty_ = gw['dns_reply'](question('nas.tail12.ts.net', 28), zones)
+assert empty_[3] & 15 == 0 and empty_[6:8] == b'\0\0'
+assert code(question('laptop.tail12.ts.net')) == 3 and code(question('nas.tail34.ts.net')) == 3 and code(question('tail12.ts.net')) == 0
+for name in ('example.com', 'eviltail12.ts.net', 'ts.net', ''):
+    assert code(question(name)) == 5, name
+assert code(question('nas.tail12.ts.net', flags=0x2800)) == 4 and code(question('nas.tail12.ts.net', count=2)) == 1
+assert gw['dns_reply'](question('nas.tail12.ts.net', flags=0x8180), zones) is None
+whole = question('nas.tail12.ts.net')
+for end in range(len(whole)):           # Cut off anywhere, it is ignored or refused.
+    answer = gw['dns_reply'](whole[:end], zones)
+    assert answer is None if end < 12 else answer[3] & 15 == 1
+assert code(whole[:12] + b'\xc0\x0c' + whole[-4:]) == 1
+print('Device names passed.')
+
+# Automatic updates: once a night, or after three days on a PC that is never on at night.
+DAY = 86400
+plan = {**CFG, 'updates': {'hour': 7, 'since': 100 * DAY + 12 * 3600}}
+due = lambda past, now: gw['update_due'](plan, past, now)
+night = 101 * DAY + 7 * 3600
+assert not gw['update_due'](CFG, {}, night) and not due({}, 100 * DAY + 13 * 3600)
+assert due({}, night) and due({}, night + 3 * 3600) and not due({}, night - 1) and not due({}, night + 4 * 3600)
+assert not due({'tried': night, 'done': night + 300}, night + 3 * 3600) and due({'tried': night, 'done': night + 300}, night + DAY)
+assert not due({'tried': night}, night + 1800) and due({'tried': night}, night + 3700)
+assert due({}, 103 * DAY + 13 * 3600)
+late = {**CFG, 'updates': {'hour': 22, 'since': 0}}
+assert gw['at_night'](late, DAY + 3600) and not gw['at_night'](late, DAY + 2 * 3600)
+with tempfile.TemporaryDirectory() as folder:
+    log, calls = Path(folder, 'updates.json'), []
+    now_, kernel = [night], [None]
+
+    def apt(*args, **kw):
+        calls.append(args)
+        return '1.90.2\n  tailscale commit: x\n' if 'version' in args else ''
+    def old_daemon(t):
+        return {'Version': '1.88.0-tabc' if t['id'] == 't1' else '1.90.2-tabc'}, set()
+    stub = {'run': apt, 'UPDATES': log, 'load': lambda: plan, 'locked': nullcontext, 'read_tailnet': old_daemon,
+            'newer_kernel': lambda: kernel[0]}
+    with patch.dict(space, stub), patch('time.time', lambda: now_[0]), patch('builtins.print'):
+        assert gw['upgrade'](True) == 0
+        text = [' '.join(c) for c in calls]
+        assert ' update' in text[0] and '--with-new-pkgs upgrade' in text[1] and not any('reboot' in x for x in text)
+        assert [x for x in text if 'restart' in x] == ['/usr/bin/systemctl restart dualnet-tailscaled@t1.service']
+        assert json.loads(log.read_text()) == {'tried': night, 'done': night, 'failed': False}
+        # A new kernel restarts the VM once, never by day and never for someone who is waiting.
+        kernel[0] = 'vmlinuz-9'
+        reboots = lambda: sum('reboot' in c for c in calls)
+        gw['upgrade'](False); assert reboots() == 0
+        now_[0] = night + 8 * 3600; gw['upgrade'](True); assert reboots() == 0
+        now_[0] = night + DAY; gw['upgrade'](True); assert reboots() == 1
+        gw['upgrade'](True); assert reboots() == 1
+        before = json.loads(log.read_text())['done']
+        now_[0] += DAY
+
+        def offline(*args, **kw):
+            raise subprocess.CalledProcessError(100, args)
+        with patch.dict(space, run=offline):
+            assert gw['upgrade'](True) == 1
+        assert json.loads(log.read_text())['failed'] and json.loads(log.read_text())['done'] == before
+print('Automatic updates passed.')
 
 
 class Recorder:
@@ -113,6 +200,26 @@ with patch.dict(space, run=fake):
     gw['enforce'](CFG, {})
 assert 'nft' in fake.calls[0][0] and 'ip_forward=1' in fake.calls[-1][-1] and any('add' in c and 'rule' in c for c in fake.calls)
 print('Routes passed.')
+
+# A dead connection is dropped soon, in new namespaces and in those that an older version made.
+fake = Recorder()
+with patch.dict(space, run=fake, resolvers=lambda cfg: None):
+    gw['namespace_up'](CFG, 't1')
+assert fake.calls[-1] == ('/usr/sbin/ip', 'netns', 'exec', 't1', '/usr/sbin/sysctl', '-qw', 'net.ipv4.tcp_retries2=6')
+class Stop(Exception):
+    pass
+def stop(_):
+    raise Stop
+started = []
+with patch.dict(space, give_up_sooner=started.append, load=lambda: CFG, answer_names=lambda: None, tick=lambda: None,
+                auto_update=lambda: None), patch.object(gw['Uplink'], 'check', lambda self, n: False), \
+        patch('time.sleep', stop):
+    try:
+        gw['serve']()
+    except Stop:
+        pass
+assert started == [t['id'] for t in CFG['tailnets']]
+print('Reconnecting passed.')
 
 # A tailnet that was never signed in has no route table, but still reports its state.
 def unsigned(*args, check=True, **kw):
@@ -178,6 +285,11 @@ with patch.dict(space, stubs):
     assert order == [(True, False), 'logout', (False, False), 'stop'], order
     wanted = {**{t['id']: BLANK for t in CFG['tailnets']}, 't1': {'subnets': ['10.1.0.0/16'], 'peers': []}}
     assert ask({'op': 'policy', 'networks': wanted})['ok'] and saved[-1]['tailnets'][0]['subnets'] == ['10.1.0.0/16']
+
+    for bad in ({}, {'on': 1, 'hour': 3}, {'on': True}, {'on': True, 'hour': 24}, {'on': True, 'hour': True}, {'on': True, 'hour': '3; id'}):
+        assert not ask({'op': 'updates', **bad})['ok'], bad
+    assert ask({'op': 'updates', 'on': True, 'hour': 7})['autoUpdate'] and saved[-1]['updates']['hour'] == 7
+    assert ask({'op': 'updates', 'on': False}) == {'ok': True, 'autoUpdate': False} and 'updates' not in saved[-1]
 
     def broken(*args, **kw):
         raise subprocess.CalledProcessError(1, args, stderr='secret detail')

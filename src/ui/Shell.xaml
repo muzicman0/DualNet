@@ -39,6 +39,10 @@
        <Button x:Name="homeNo" VerticalAlignment="Center" DockPanel.Dock="Right" Content="No" MinWidth="64" Margin="8,0,0,0"/><Button x:Name="homeYes" VerticalAlignment="Center" DockPanel.Dock="Right" Style="{DynamicResource Primary}" Content="Yes" MinWidth="64" Margin="16,0,0,0"/>
        <StackPanel VerticalAlignment="Center"><TextBlock Text="Is this your home network?"/><TextBlock x:Name="homePromptText" Style="{DynamicResource Muted}"/></StackPanel>
       </DockPanel></Border>
+      <Border x:Name="helperPrompt" Style="{DynamicResource Panel}" Margin="0,0,0,8" Visibility="Collapsed"><DockPanel>
+       <Button x:Name="helperUpdate" VerticalAlignment="Center" DockPanel.Dock="Right" Style="{DynamicResource Primary}" Content="Update" MinWidth="64" Margin="16,0,0,0" AutomationProperties.Name="Update the gateway helper"/>
+       <StackPanel VerticalAlignment="Center"><TextBlock Text="Update the gateway to finish updating DualNet"/><TextBlock x:Name="helperText" Style="{DynamicResource Muted}"/></StackPanel>
+      </DockPanel></Border>
       <ItemsControl x:Name="networkList" Focusable="False">
        <ItemsControl.ItemTemplate><DataTemplate>
         <Border Style="{DynamicResource Panel}" Margin="0,0,0,8" Padding="0">
@@ -80,6 +84,7 @@
       <Button x:Name="refresh" DockPanel.Dock="Right" VerticalAlignment="Center"/>
       <TextBlock Text="Devices" Style="{DynamicResource Title}"/>
      </DockPanel>
+     <TextBlock x:Name="refreshNote" DockPanel.Dock="Top" Foreground="{DynamicResource Warn}" TextWrapping="Wrap" FontSize="13" Margin="0,0,0,4" Visibility="Collapsed"/>
      <TextBlock x:Name="deviceCount" DockPanel.Dock="Top" Style="{DynamicResource Muted}" FontSize="13" Margin="0,0,0,14"/>
      <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
       <ComboBox x:Name="show" DockPanel.Dock="Right" Width="140" Margin="8,0,0,0" SelectedIndex="0" AutomationProperties.Name="Show">
@@ -176,7 +181,9 @@
       <TextBlock Text="Gateway" Style="{DynamicResource Section}"/>
       <Border Style="{DynamicResource Panel}"><DockPanel MinHeight="32"><Button x:Name="maintenance" DockPanel.Dock="Right" Content="View status"/><StackPanel VerticalAlignment="Center"><TextBlock Text="Updates and maintenance"/><TextBlock x:Name="maintenanceText" Style="{DynamicResource Muted}"/></StackPanel></DockPanel></Border>
       <Border Style="{DynamicResource Panel}"><DockPanel MinHeight="32"><ToggleButton x:Name="optRecover" DockPanel.Dock="Right" Style="{DynamicResource Switch}" AutomationProperties.Name="Start the gateway if it stops responding"/><StackPanel VerticalAlignment="Center" Margin="0,0,16,0"><TextBlock Text="Start the gateway if it stops responding"/><TextBlock Style="{DynamicResource Muted}" Text="Tries once after three failed checks. Windows may ask for approval. Hyper-V only."/></StackPanel></DockPanel></Border>
-      <Border Style="{DynamicResource Panel}"><DockPanel MinHeight="32"><Button x:Name="upgrade" DockPanel.Dock="Right" Content="Update"/><StackPanel VerticalAlignment="Center" Margin="0,0,16,0"><TextBlock Text="Update gateway helper"/><TextBlock Style="{DynamicResource Muted}" Text="Needed once after some DualNet updates. May ask for the Debian password."/></StackPanel></DockPanel></Border>
+      <Border x:Name="optUpdatesRow" Style="{DynamicResource Panel}"><DockPanel MinHeight="32"><ToggleButton x:Name="optUpdates" DockPanel.Dock="Right" Style="{DynamicResource Switch}" AutomationProperties.Name="Update the gateway automatically"/><StackPanel VerticalAlignment="Center" Margin="0,0,16,0"><TextBlock Text="Update the gateway automatically"/><TextBlock Style="{DynamicResource Muted}" Text="Installs Tailscale and Debian updates overnight, and restarts the gateway if needed. If this PC sleeps at night, updates install while you use it. Connections may drop for a few seconds."/></StackPanel></DockPanel></Border>
+      <Border x:Name="optNamesRow" Style="{DynamicResource Panel}"><DockPanel MinHeight="32"><ToggleButton x:Name="optNames" DockPanel.Dock="Right" Style="{DynamicResource Switch}" AutomationProperties.Name="Find gateway devices by name"/><StackPanel VerticalAlignment="Center" Margin="0,0,16,0"><TextBlock Text="Find gateway devices by name"/><TextBlock Style="{DynamicResource Muted}" Text="Use full Tailscale names, such as nas.tail1234.ts.net, for the devices you allow. Windows asks for approval."/></StackPanel></DockPanel></Border>
+      <Border Style="{DynamicResource Panel}"><DockPanel MinHeight="32"><Button x:Name="upgrade" DockPanel.Dock="Right" Content="Update"/><StackPanel VerticalAlignment="Center" Margin="0,0,16,0"><TextBlock Text="Update gateway helper"/><TextBlock x:Name="upgradeText" Style="{DynamicResource Muted}"/></StackPanel></DockPanel></Border>
       <Border Style="{DynamicResource Panel}"><DockPanel MinHeight="32"><Button x:Name="setup" DockPanel.Dock="Right" Content="Open"/><TextBlock Text="Network setup" VerticalAlignment="Center"/></DockPanel></Border>
 
       <TextBlock Text="Help" Style="{DynamicResource Section}"/>

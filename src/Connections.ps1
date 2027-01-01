@@ -77,9 +77,9 @@ function ReleaseNumber([string]$version) {
  return [regex]::Match($version, '\d+\.\d+\.\d+').Value
 }
 function MaintenanceReport([string]$desktopVersion) {
- $attention=$false
+ $attention=$false;$old=$false
  $bundledHelperVersion='0.7.0'
- $bundledGatewayVersion='1.1.0'
+ $bundledGatewayVersion='1.2.1'
  $lines=@("DualNet Desktop $desktopVersion")
  $windowsVersion=''
  try{
@@ -108,7 +108,7 @@ function MaintenanceReport([string]$desktopVersion) {
      if($windowsVersion -and $linuxVersion -and $windowsVersion -ne $linuxVersion){
        $lines+='Windows and Debian are running different Tailscale versions.'
      }
-     $attention=$true
+     $attention=$old=$true
      $lines+='The gateway responds but maintenance status is unavailable. Choose Settings > Update gateway helper.'
    }else{$lines+='Gateway maintenance status is unavailable. Check the VM and pairing.'}
  }else{
@@ -116,7 +116,7 @@ function MaintenanceReport([string]$desktopVersion) {
    if($gateway.gatewayVersion){$installed=$gateway.gatewayVersion;$bundled=$bundledGatewayVersion}else{$installed=$gateway.helperVersion;$bundled=$bundledHelperVersion}
    $lines+="Gateway helper $installed"
    if([version]$installed -lt [version]$bundled){
-     $attention=$true
+     $attention=$old=$true
      $lines+='A newer helper is included with this desktop. Use Settings > Update gateway helper.'
    }elseif($installed -ne $bundled){
      $lines+='The gateway helper is newer than the one bundled with this desktop.'
@@ -126,26 +126,34 @@ function MaintenanceReport([string]$desktopVersion) {
    if($windowsVersion -and $linuxVersion -and $windowsVersion -ne $linuxVersion){
      $lines+='Windows and Debian are running different Tailscale versions.'
    }
-   if($gateway.tailscaleUpdate){
+   # With automatic updates on, a waiting update is only worth a look if the last try failed.
+   $alone=$gateway.autoUpdate -and !$gateway.updateFailed
+   if($gateway.autoUpdate){$lines+='Automatic gateway updates are on.'}
+   if($gateway.lastUpdate){$lines+="Last gateway update: $([DateTimeOffset]::FromUnixTimeSeconds($gateway.lastUpdate).LocalDateTime.ToString('g'))."}
+   if($gateway.updateFailed){
      $attention=$true
+     $lines+='The last gateway update failed. Check the gateway internet connection.'
+   }
+   if($gateway.tailscaleUpdate){
+     if(!$alone){$attention=$true}
      $lines+="Debian Tailscale update $($gateway.tailscaleCandidate) is available."
    }
    if($null -eq $gateway.debianUpdates){
      $lines+='Debian APT update status is unavailable.'
    }elseif($gateway.debianUpdates -gt 0){
-     $attention=$true
+     if(!$alone){$attention=$true}
      $lines+="$($gateway.debianUpdates) other APT package update(s) available."
    }else{$lines+='No other APT package updates found.'}
    $lines+='Debian update checks use the VM''s cached package lists.'
    if($gateway.rebootRequired){
      $attention=$true
-     $lines+='Gateway reboot required. Reboot during a maintenance window.'
+     $lines+=if($gateway.autoUpdate){'Gateway restart required. It restarts by itself overnight if this PC is on.'}else{'Gateway reboot required. Reboot during a maintenance window.'}
    }elseif($gateway.differentBootKernel){
      $attention=$true
      $lines+="Gateway reboot suggested. The default kernel is $($gateway.bootKernel) and the running kernel is $($gateway.runningKernel)."
    }else{$lines+='No gateway reboot signal detected.'}
  }
- if($attention){'attention'}else{'normal'}
+ if($old){'helper'}elseif($attention){'attention'}else{'normal'}   # helper also means attention.
  $lines
 }
 function Native($verb){

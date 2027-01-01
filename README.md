@@ -24,7 +24,7 @@ DualNet lets Windows apps use two Tailscale networks at the same time. The nativ
 
 ## Maintenance status
 
-**Settings > Updates and maintenance** compares the Windows and Debian Tailscale versions, checks for available updates, and reports gateway reboot signals. The DualNet tray icon turns purple when maintenance needs attention. Run **Update gateway helper** once if the gateway uses an older helper. The Debian check reads cached APT lists.
+**Settings > Updates and maintenance** compares the Windows and Debian Tailscale versions, checks for available updates, and reports gateway reboot signals. The DualNet tray icon turns purple when maintenance needs attention. Setup updates the helper of a one-click gateway when it updates DualNet. If the gateway was unreachable, the app offers the update later. For a gateway you set up yourself, run **Update gateway helper** once if it uses an older helper. The Debian check reads cached APT lists.
 
 ## Install or upgrade
 

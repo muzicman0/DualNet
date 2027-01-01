@@ -11,14 +11,17 @@ Windows talks to this program through one restricted SSH key. Each request is
 a JSON object on standard input, for example {"op": "status"}. Desktop versions
 that know one gateway network send the older named commands instead.
 """
-import concurrent.futures, contextlib, ipaddress, json, os, re, shutil, subprocess, sys, tempfile, time
+import concurrent.futures, contextlib, ipaddress, json, os, re, shutil, socket, struct, subprocess, sys, \
+    tempfile, threading, time
 from pathlib import Path
 
-VERSION = '1.1.0'
+VERSION = '1.2.1'
 OLD_API = '0.7.0'     # Version of the single-network helper whose commands are also answered.
 PROGRAM = Path('/usr/local/sbin/dualnet-gateway')
 CONFIG = Path('/etc/dualnet/gateway.json')
 STATE = Path('/var/lib/dualnet')
+UPDATES = STATE / 'updates.json'
+NAMES = Path('/run/dualnet-names.json')
 UNITS = Path('/etc/systemd/system')
 SUDOERS = Path('/etc/sudoers.d/dualnet-gateway')
 MARK = '# Managed by DualNet gateway'
@@ -190,6 +193,15 @@ def identity(status):
     return {'name': net.get('Name') or '', 'suffix': net.get('MagicDNSSuffix') or ''}
 
 
+def dns_suffix(t, status):
+    """The ending of this tailnet's device names. Only Tailscale's own domains count, because Windows
+    sends every lookup below it here."""
+    seen, known = identity(status), t.get('tailnet') or {}
+    name = seen['suffix'] if not known or same_tailnet(known, seen) else ''
+    name = (name or known.get('suffix') or '').strip('.').lower()
+    return name if re.fullmatch(r'([a-z0-9-]{1,63}\.){1,6}(ts|tailscale)\.net', name) else ''
+
+
 def same_tailnet(known, seen):
     return any(known.get(k) and known.get(k) == seen.get(k) for k in ('name', 'suffix'))
 
@@ -252,6 +264,7 @@ def host_rules(cfg, active):
         ' chain input {', '  type filter hook input priority -10; policy drop;',
         '  iifname "lo" accept', '  ct state established,related accept',
         '  iifname "%s" ip saddr %s tcp dport 22 accept' % (lan, pc),
+        '  iifname "%s" ip saddr %s udp dport 53 accept' % (lan, pc),
         '  iifname "%s" ip saddr %s icmp type echo-request accept' % (lan, pc),
         '  iifname "%s" udp sport 67 udp dport 68 accept' % wan, ' }',
         ' chain nat {', '  type nat hook postrouting priority 95;',
@@ -319,6 +332,79 @@ def resolvers(cfg):
             path.write_text(text)
 
 
+# --- Device names --------------------------------------------------------
+
+def device_names(t, status, active):
+    """Addresses by full name, only for the devices that Windows may reach."""
+    end, allowed = '.' + dns_suffix(t, status), {(p['id'], p['ip']) for p in active['peers']}
+    found = {}
+    for p in (status.get('Peer') or {}).values():
+        name = (p.get('DNSName') or '').rstrip('.').lower()
+        for ip in p.get('TailscaleIPs') or []:
+            if (p.get('ID'), ip) in allowed and len(end) > 1 and name.endswith(end):
+                found[name] = ip
+    return found
+
+
+def save_names(cfg, live, result):
+    zones = {}
+    for t in cfg['tailnets']:
+        suffix = dns_suffix(t, live[t['id']][0])
+        if suffix:
+            zones.setdefault(suffix, {}).update(device_names(t, live[t['id']][0], result[t['id']][0]))
+    write(NAMES, json.dumps(zones), 0o600)
+
+
+def dns_reply(query, zones):
+    """Answer one lookup from the saved names. Nothing is forwarded, so other names are refused."""
+    if len(query) < 12:
+        return None
+    ident, flags, count = struct.unpack('>HHH', query[:6])
+    if flags & 0x8000:
+        return None                     # An answer, not a question.
+
+    def reply(code, question=b'', answer=b''):
+        head = struct.pack('>HHHHHH', ident, 0x8480 | flags & 0x7900 | code, bool(question), bool(answer), 0, 0)
+        return head + question + answer
+    if flags & 0x7800:
+        return reply(4)
+    at, labels = 12, []
+    while at < len(query) and 0 < query[at] < 64:
+        labels.append(query[at + 1:at + 1 + query[at]])
+        at += 1 + query[at]
+    if count != 1 or at + 5 > len(query) or query[at] or at - 11 > 255:
+        return reply(1)
+    question = query[12:at + 5]
+    kind, group = struct.unpack('>HH', query[at + 1:at + 5])
+    name = b'.'.join(labels).decode('ascii', 'replace').lower()
+    zone = next((z for z in zones if name == z or name.endswith('.' + z)), None)
+    if zone is None or group != 1:
+        return reply(5, question)
+    ip = zones[zone].get(name)
+    if not ip and name != zone:
+        return reply(3, question)
+    if not ip or kind not in (1, 255):
+        return reply(0, question)       # The name exists, but has no record of this type.
+    return reply(0, question, struct.pack('>HHHIH', 0xC00C, 1, 1, 60, 4) + ipaddress.IPv4Address(ip).packed)
+
+
+def answer_names():
+    """Runs beside the routing loop. The firewall lets only the Windows host ask."""
+    while True:
+        try:
+            cfg = load()
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.bind((cfg['gate'], 53))
+                while True:
+                    query, who = s.recvfrom(4096)
+                    answer = who[0] == cfg['host'] and dns_reply(query, json.loads(NAMES.read_text()))
+                    if answer:
+                        s.sendto(answer, who)
+        except Exception as e:          # A bad packet or a missing address must not end this.
+            print('Device names: %r' % e, flush=True)
+            time.sleep(2)
+
+
 def sync(cfg):
     """Make the firewall and routes match the approvals that are usable now."""
     resolvers(cfg)
@@ -333,6 +419,7 @@ def sync(cfg):
         save(cfg)
     result = {t['id']: decide(t, *live[t['id']]) for t in cfg['tailnets']}
     enforce(cfg, {k: v[0] for k, v in result.items()})
+    save_names(cfg, live, result)
     return live, result
 
 
@@ -363,6 +450,17 @@ def namespace_up(cfg, ident):
     for pref, dst in ((100, net), (101, transit(cfg))):
         run(ip, '-n', ident, 'rule', 'add', 'to', str(dst), 'lookup', 'main', 'pref', str(pref))
     run(*inside, '/usr/sbin/sysctl', '-qw', 'net.ipv4.ip_forward=1')
+    give_up_sooner(ident)
+
+
+def give_up_sooner(ident):
+    """Drop a dead connection in about half a minute instead of 15.
+
+    After the PC sleeps or changes networks, Tailscale keeps using its old
+    connection, and stays offline until Linux gives up on it. This covers only
+    Tailscale's own connections. Forwarded traffic is not affected.
+    """
+    run('/usr/sbin/ip', 'netns', 'exec', ident, '/usr/sbin/sysctl', '-qw', 'net.ipv4.tcp_retries2=6', check=False)
 
 
 def systemctl(*args, **kw):
@@ -409,10 +507,92 @@ class Uplink:
         return True
 
 
+# --- Automatic updates ---------------------------------------------------
+
+NIGHT = 4                               # Hours in which an update may also restart the gateway.
+
+
+def history():
+    try:
+        return json.loads(UPDATES.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def at_night(cfg, now):
+    plan = cfg.get('updates')
+    return bool(plan) and (time.gmtime(now).tm_hour - plan['hour']) % 24 < NIGHT
+
+
+def update_due(cfg, past, now):
+    """Once a night. A PC that sleeps every night updates after three days instead, whenever it is on."""
+    plan = cfg.get('updates')
+    if not plan or 0 <= now - past.get('tried', 0) < 3600:
+        return False
+    wait = now - max(past.get('done', 0), plan['since'])
+    return wait > 72 * 3600 or (wait > 6 * 3600 and at_night(cfg, now))
+
+
+def auto_update():
+    if update_due(load(), history(), time.time()):
+        run('/usr/bin/systemctl', 'start', '--no-block', 'dualnet-update.service')
+
+
+def newer_kernel():
+    """The installed kernel that the next start would use, if it isn't the running one."""
+    image = os.path.basename(os.path.realpath('/vmlinuz'))
+    return image if image.startswith('vmlinuz-') and image != 'vmlinuz-' + os.uname().release else None
+
+
+def restart_needed():
+    return Path('/run/reboot-required').exists() or bool(newer_kernel())
+
+
+def refresh_daemons(cfg):
+    """The package restarts only its own instance, so the ones here would keep the old program."""
+    installed = run('/usr/bin/tailscale', 'version').split()[0]
+    for t in cfg['tailnets']:
+        version = read_tailnet(t)[0].get('Version')
+        if version and version.split('-')[0] != installed:
+            systemctl('restart', daemon(t['id']), check=False)
+
+
+def upgrade(alone):
+    """Update Debian and Tailscale. alone means that nobody is waiting, so it may restart the VM at night."""
+    past = {**history(), 'tried': int(time.time())}
+    write(UPDATES, json.dumps(past), 0o600)
+    apt = ('/usr/bin/env', 'DEBIAN_FRONTEND=noninteractive', 'LC_ALL=C', '/usr/bin/apt-get', '-y',
+           '-o', 'DPkg::Lock::Timeout=300', '-o', 'Dpkg::Options::=--force-confold')
+    try:
+        # Without this option apt-get reports success even if a package list could not be read.
+        run(*apt, '-o', 'APT::Update::Error-Mode=any', 'update', timeout=900)
+        run(*apt, '--with-new-pkgs', 'upgrade', timeout=3000)
+        with locked():
+            refresh_daemons(load())
+    except (OSError, subprocess.SubprocessError) as e:
+        write(UPDATES, json.dumps({**past, 'failed': True}), 0o600)
+        print('Update failed: %r %s' % (e, getattr(e, 'stderr', '') or ''), file=sys.stderr)
+        return 1
+    past.update(done=int(time.time()), failed=False)
+    kernel = newer_kernel()
+    again = alone and at_night(load(), time.time()) and restart_needed() and \
+        (not kernel or past.get('kernel') != kernel)   # Once per kernel, in case the VM keeps starting another.
+    if again:
+        past['kernel'] = kernel
+    write(UPDATES, json.dumps(past), 0o600)
+    if again:
+        systemctl('reboot')
+    return 0
+
+
 def serve():
     uplink = Uplink()
+    threading.Thread(target=answer_names, daemon=True).start()
+    with contextlib.suppress(OSError, ValueError, KeyError, subprocess.SubprocessError):
+        for t in load()['tailnets']:   # For namespaces that an older version created.
+            give_up_sooner(t['id'])
     while True:
-        for job in (lambda: uplink.check(load()['uplink']), tick):
+        for job in (lambda: uplink.check(load()['uplink']), tick, auto_update):
             try:
                 job()
             except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e:
@@ -448,7 +628,7 @@ def op_status(cfg, req):
         seen = identity(status)
         rows.append({
             'id': t['id'], 'name': t['name'], 'state': status.get('BackendState'),
-            'tailnet': seen['name'] or (t.get('tailnet') or {}).get('name'),
+            'tailnet': seen['name'] or (t.get('tailnet') or {}).get('name'), 'suffix': dns_suffix(t, status),
             'address': next((ip for ip in me.get('TailscaleIPs') or [] if '.' in ip), None),
             'online': bool(me.get('Online')), 'loginUrl': login_url(status),
             'health': (status.get('Health') or [])[:5],
@@ -456,7 +636,7 @@ def op_status(cfg, req):
                                 if any(ipaddress.ip_network(r).subnet_of(p) for p in PRIVATE)),
             'main': t.get('main'), 'subnets': t['subnets'], 'peers': t['peers'],
             'inactive': result[t['id']][1]})
-    return {'version': VERSION, 'tailnets': rows}
+    return {'version': VERSION, 'autoUpdate': bool(cfg.get('updates')), 'tailnets': rows}
 
 
 def op_inventory(cfg, req):
@@ -600,6 +780,20 @@ def change(cfg, t, **new):
     t.update(validate(cfg, wanted)[t['id']])
 
 
+def op_updates(cfg, req):
+    """Turn automatic updates on or off. hour is when the night starts at the PC, in UTC."""
+    if type(req.get('on')) is not bool:
+        raise Refused('Choose on or off.')
+    if req['on']:
+        if type(req.get('hour')) is not int or not 0 <= req['hour'] < 24:
+            raise Refused('Invalid hour.')
+        cfg['updates'] = {'hour': req['hour'], 'since': int(time.time())}
+    else:
+        cfg.pop('updates', None)
+    save(cfg)
+    return {'autoUpdate': req['on']}
+
+
 def op_maintenance(cfg, req):
     """Read-only, from cached package data."""
     def ask(*args):
@@ -607,13 +801,15 @@ def op_maintenance(cfg, req):
             return subprocess.check_output(args, text=True, timeout=8, env={'LC_ALL': 'C'}, stderr=subprocess.DEVNULL)
         except (OSError, subprocess.SubprocessError):
             return None
-    plan = ask('/usr/bin/apt-get', '-s', '--no-remove', 'upgrade')
+    past = history()
+    plan = ask('/usr/bin/apt-get', '-s', '--no-remove', '--with-new-pkgs', 'upgrade')
     names = None if plan is None else [n.split(':')[0] for n in re.findall(r'^Inst (\S+)', plan, re.M)]
     policy = ask('/usr/bin/apt-cache', 'policy', 'tailscale') or ''
     def field(label):
         m = re.search(r'^\s*%s: (\S+)' % label, policy, re.M)
         return m[1] if m and m[1] != '(none)' else None
-    return {'version': VERSION, 'rebootRequired': Path('/run/reboot-required').exists(),
+    return {'version': VERSION, 'rebootRequired': restart_needed(),
+            'autoUpdate': bool(cfg.get('updates')), 'lastUpdate': past.get('done'), 'updateFailed': bool(past.get('failed')),
             'debianUpdates': None if names is None else sum(n != 'tailscale' for n in names),
             'tailscaleInstalled': field('Installed'), 'tailscaleCandidate': field('Candidate'),
             'tailscaleUpdate': bool(names and 'tailscale' in names)}
@@ -621,7 +817,7 @@ def op_maintenance(cfg, req):
 
 OPS = {'status': op_status, 'inventory': op_inventory, 'add': op_add, 'rename': op_rename, 'login': op_login,
        'up': op_up, 'down': op_down, 'remove': op_remove, 'policy': op_policy, 'main': op_main,
-       'maintenance': op_maintenance}
+       'maintenance': op_maintenance, 'updates': op_updates}
 
 
 def request(raw):
@@ -754,6 +950,13 @@ RestartSec=3
 [Install]
 WantedBy=multi-user.target
 ''',
+    'dualnet-update.service': '''[Unit]
+Description=DualNet automatic update
+After=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/dualnet-gateway upgrade alone
+''',
     'dualnet-finalize.service': '''[Unit]
 Description=DualNet removal of first-boot secrets
 After=cloud-final.service
@@ -853,6 +1056,8 @@ def main(args):
         finalize()
     elif mode == 'update' and not rest:
         deploy()
+    elif mode == 'upgrade' and rest in ([], ['alone']):
+        return upgrade(bool(rest))
     elif mode == 'install' and len(rest) == 5:
         try:
             install(*rest)

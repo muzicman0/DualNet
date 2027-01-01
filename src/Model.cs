@@ -49,6 +49,7 @@ class NetworkItem:Item {
  internal AddedNetwork Info;
  internal bool Added{get{return Id!="";}}
  internal bool Local; // At home, with every listed subnet reached through the home router.
+ internal string Cause=""; // Why it isn't connected, in a few words.
  string detail="";
  public string Detail{get{return detail==""?Kind:detail;}set{Set(ref detail,value);}}
  internal int Losses;internal bool Seen;

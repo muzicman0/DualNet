@@ -53,9 +53,11 @@ try{
  # Choosing subnets keeps the other networks' approvals and asks Windows once.
  $user="$temp\user";$null=New-Item -ItemType Directory "$user\Key"
  $sent=New-Object Collections.ArrayList;$asked=New-Object Collections.ArrayList
+ function Get-DnsClientNrptRule{$script:nrpt}
+ $script:nrpt=@()
  function Ask($request){
   $null=$sent.Add(($request | ConvertTo-Json -Compress -Depth 6))
-  '{"ok":true,"tailnets":[{"id":"t1","main":"10.1.0.0/16","subnets":["10.1.0.0/16"],"peers":[]},{"id":"t2","main":null,"subnets":["10.9.0.0/16"],"peers":[{"id":"n1","ip":"100.80.1.2","tcp":[22],"udp":[]}]}]}' | ConvertFrom-Json
+  '{"ok":true,"tailnets":[{"id":"t1","main":"10.1.0.0/16","suffix":"tail12.ts.net","subnets":["10.1.0.0/16"],"peers":[]},{"id":"t2","main":null,"suffix":"","subnets":["10.9.0.0/16"],"peers":[{"id":"n1","ip":"100.80.1.2","tcp":[22],"udp":[]}]}]}' | ConvertFrom-Json
  }
  function Elevated([string]$file,[string]$arguments){$null=$asked.Add("$file $arguments")}
  $Subnet='10.1.0.0/16';$Extra='10.2.0.0/24,10.3.0.0/24';$AtHome=$true
@@ -64,13 +66,17 @@ try{
  Assert ($policy.op -eq 'policy' -and ($policy.networks.t1.subnets -join ' ') -eq '10.1.0.0/16 10.2.0.0/24 10.3.0.0/24') 'several subnets approved'
  Assert ($sent[-1].Contains('"tcp":[22]') -and $sent[-1].Contains('"udp":[]') -and $sent[-1].Contains('"subnets":["10.9.0.0/16"]')) 'other network unchanged'
  Assert (((Get-Content "$user\subnets.next") -join ' ') -eq '10.2.0.0/24 10.3.0.0/24' -and (Test-Path "$user\Key\paired")) 'extra subnets saved'
- Assert ($asked.Count -eq 1 -and $asked[0] -eq 'Gateway.ps1 Connect -Extra yes -AtHome') 'one Windows approval'
+ Assert ($asked.Count -eq 1 -and $asked[0] -eq 'Gateway.ps1 Connect -Extra yes -AtHome -Gate 172.29.239.2 -Zones tail12.ts.net') 'one Windows approval'
+ Assert (Test-Path "$user\device-names") 'device names start on'
+ Remove-Item "$user\device-names"
  $Extra='';$sent.Clear();Choose
+ Assert ($asked[-1] -notlike '*Zones*' -and !(Test-Path "$user\device-names")) 'setup keeps device names off'
  Assert ($sent[-1].Contains('"subnets":["10.1.0.0/16"]') -and !(Get-Content "$user\subnets.next")) 'single subnet stays a list'
 
  # The elevated part reports progress and passes on the first line of a failure.
  $steps=New-Object Collections.ArrayList
  function Step([int]$percent,[string]$text){$null=$steps.Add($percent)}
+ $Zones=''
  $parts=New-Object Collections.ArrayList;$realPart=${function:Part}
  function Part([string]$file,[string]$mode,[string]$trouble){$null=$parts.Add("$file $mode")}
  $Extra='yes';Connect
@@ -104,6 +110,24 @@ try{
  $sent=New-Object Collections.ArrayList;$asked=New-Object Collections.ArrayList
  function Ask($request){$null=$sent.Add(($request | ConvertTo-Json -Compress -Depth 6));if($request.op -eq 'status'){$script:status | ConvertFrom-Json}else{[pscustomobject]@{signedOut=$true}}}
  function Elevated([string]$file,[string]$arguments){$null=$asked.Add("$file $arguments")}
+ # Windows rules for device names, next to the ones of Tailscale on this PC.
+ function Get-DnsClientNrptRule{$script:nrpt}
+ function Remove-DnsClientNrptRule($Name,[switch]$Force){$script:nrpt=@($script:nrpt | Where-Object Name -ne $Name)}
+ function Add-DnsClientNrptRule($Namespace,$NameServers,$Comment,$DisplayName){$script:nrpt+=[pscustomobject]@{Name="new$Namespace";Namespace=@($Namespace);NameServers=@($NameServers);Comment=$Comment}}
+ function Clear-DnsClientCache{}
+ function Mine{(@($script:nrpt | Where-Object Comment | ForEach-Object {$_.Namespace}) | Sort-Object) -join ' '}
+ $tailscale=[pscustomobject]@{Name='ts';Namespace=@('.tail77.ts.net','.100.in-addr.arpa');NameServers=@('100.100.100.100','fd7a::53');Comment=$null}
+ $script:nrpt=@($tailscale)
+ $named=@('tail34.ts.net','tail12.ts.net','tail77.ts.net','','com','ts.net','x.ts.net.evil.com','tail12.ts.net') | ForEach-Object {[pscustomobject]@{suffix=$_}}
+ Assert ((ZonesOf $named) -eq 'tail12.ts.net,tail34.ts.net' -and (ZonesOf @()) -eq '') 'domains to send'
+ Assert ((RulesMatch '') -and !(RulesMatch 'tail12.ts.net')) 'rules missing'
+ SetRules 'tail12.ts.net,tail34.ts.net'
+ Assert ((Mine) -eq '.tail12.ts.net .tail34.ts.net' -and (RulesMatch 'tail34.ts.net,tail12.ts.net')) 'rules added'
+ SetRules 'tail34.ts.net';Assert ((Mine) -eq '.tail34.ts.net' -and $script:nrpt.Count -eq 2) 'rule removed'
+ $script:nrpt[1].NameServers=@('172.29.1.2');Assert (!(RulesMatch 'tail34.ts.net')) 'old gateway address noticed'
+ SetRules 'tail34.ts.net';Assert (RulesMatch 'tail34.ts.net') 'old gateway address replaced'
+ Refuses {SetRules 'com'} 'whole top-level domain'
+ SetRules 'none';Assert ($script:nrpt.Count -eq 1 -and $script:nrpt[0].Name -eq 'ts') 'only own rules go'
  Remember (Rows)
  $lines=@(Get-Content "$user\added.tsv")
  Assert ($lines.Count -eq 2 -and $lines[0] -ceq "t2`tClient lab`tConnected`tclient.example`t10.3.0.0/24`t10.3.0.0/24`t`tz 100.90.1.4 22,80 -" -and $lines[1] -ceq "t3`tParents`tSign in`t`t`t`t`t") 'saved list'
@@ -118,6 +142,25 @@ try{
  Approve 'subnets' @('10.3.0.0/24','10.8.0.0/24');Assert ($asked.Count -eq 1) 'no prompt without a route change'
  [IO.File]::WriteAllLines("$user\added.next",[string[]]@("z`t100.90.1.4`t22`t53"));$sent.Clear();Approve 'peers' @(PendingDevices)
  Assert (($sent -join '').Contains('"tcp":[22]') -and ($sent -join '').Contains('"udp":[53]')) 'device ports'
+ # Device names ask Windows only when the domains change.
+ $why='';try{UseNames $true}catch{$why=$_.Exception.Message};Assert ($why -like '*needs an update*' -and !(Test-Path "$user\device-names")) 'names need the newer gateway'
+ $why='';try{UseUpdates $true}catch{$why=$_.Exception.Message};Assert ($why -like '*needs an update*') 'updates need the newer gateway'
+ $before=$script:status
+ $script:status=$before.Replace('"version":"1.1.0",','"version":"1.2.1","autoUpdate":false,').Replace('"id":"t2",','"id":"t2","suffix":"tail12.ts.net",').Replace('"id":"t1",','"id":"t1","suffix":"tail34.ts.net",')
+ [IO.File]::WriteAllLines("$dir\approved.txt",[string[]]@('10.3.0.0/24','100.90.1.4/32'))
+ $asked.Clear();UseNames $true
+ Assert (($asked -join '|') -eq 'Networks.ps1 Names -Link 172.29.239.2 -Domains tail12.ts.net,tail34.ts.net' -and (Test-Path "$user\device-names")) 'names on'
+ SetRules 'tail12.ts.net,tail34.ts.net';UseNames $true;Assert ($asked.Count -eq 1) 'no prompt without a name change'
+ $asked.Clear();$rows=Rows;$map=Map $rows;$map.Remove('t2');WindowsRoutes $map 't1' $rows
+ Assert ($asked.Count -eq 1 -and $asked[0] -like '*Routes -Link *' -and $asked[0] -like '* -Domains tail34.ts.net') 'one prompt for routes and names'
+ function Elevated([string]$file,[string]$arguments){throw 'Declined'}
+ $why='';try{UseNames $false}catch{$why=$_.Exception.Message};Assert ($why -eq 'Declined' -and (Test-Path "$user\device-names")) 'declined switch goes back'
+ function Elevated([string]$file,[string]$arguments){$null=$asked.Add("$file $arguments")}
+ $asked.Clear();UseNames $false;Assert ($asked[0] -like '*-Domains none' -and !(Test-Path "$user\device-names")) 'names off'
+ $script:nrpt=@();$sent.Clear();UseUpdates $true
+ Assert ($sent[-1] -match '"op":"updates"' -and $sent[-1] -match '"on":true' -and $sent[-1] -match '"hour":\d+' -and (Test-Path "$user\auto-update")) 'updates on'
+ Remember (Rows);Assert (!(Test-Path "$user\auto-update")) 'the gateway decides what the switch shows'
+ $script:status=$before
  # A declined prompt puts the gateway back as it was.
  function Elevated([string]$file,[string]$arguments){throw 'Declined'}
  $sent.Clear();$why='';try{Approve 'subnets' @()}catch{$why=$_.Exception.Message}
@@ -142,6 +185,8 @@ try{
  function Get-VMSwitch {$switches}
  function Get-NetRoute($AddressFamily,$PolicyStore){$live}
  function Remove-NetRoute {param([Parameter(ValueFromPipeline)]$Route,[switch]$Confirm)process{$null=$did.Add("route $($Route.DestinationPrefix)")}}
+ function Get-DnsClientNrptRule{$rules}
+ function Remove-DnsClientNrptRule($Name,[switch]$Force){$null=$did.Add("rule $Name");$script:rules=@($rules | Where-Object Name -ne $Name)}
  function Stop-ScheduledTask($InputObject){}
  function Unregister-ScheduledTask($InputObject,[switch]$Confirm){$null=$did.Add("task $($InputObject.TaskName)");$script:tasks=@($tasks | Where-Object TaskName -ne $InputObject.TaskName)}
  function Stop-VM($VM,[switch]$TurnOff,[switch]$Force){$null=$did.Add("stop $($VM.Name)")}
@@ -155,6 +200,7 @@ try{
   foreach($d in 'AtHome','Home'){'DualNet' | Set-Content "$pf\DualNet$d\managed-by-setup"}
   @{Kind='cloud';VM="$vmId";Switch="$switchId";Gate='172.29.239.2';Stage='Ready'} | ConvertTo-Json | Set-Content "$root\setup.json"
   $script:service='Running'
+  $script:rules=@([pscustomobject]@{Name='ours';Comment='DualNet device names'},[pscustomobject]@{Name='ts';Comment=$null})
   $script:tasks=@((NewTask AtHome "$pf\DualNetAtHome"),(NewTask Home "$pf\DualNetHome"),[pscustomobject]@{TaskName='Backup';TaskPath='\';Actions=$null})
   $script:vms=@((NewVM 'DualNet-Gateway' $vmId "$root\vm\gateway.vhdx" $switchId),(NewVM 'Lab' ([guid]::NewGuid()) 'D:\lab.vhdx' ([guid]::NewGuid())))
   $script:switches=@([pscustomobject]@{Name='DualNet-Transit';Id=$switchId},[pscustomobject]@{Name='Lab';Id=[guid]::NewGuid()})
@@ -168,7 +214,7 @@ try{
   $why
  }
  Fresh;RemoveAll
- Assert (($did -join ', ') -eq 'task DualNet-AtHome-v1, task DualNet-Home-v1, route 10.1.0.0/16, stop DualNet-Gateway, vm DualNet-Gateway, switch DualNet-Transit') 'everything recorded is removed, and nothing else'
+ Assert (($did -join ', ') -eq 'task DualNet-AtHome-v1, task DualNet-Home-v1, route 10.1.0.0/16, rule ours, stop DualNet-Gateway, vm DualNet-Gateway, switch DualNet-Transit') 'everything recorded is removed, and nothing else'
  Assert (((Get-ChildItem $pf).Name -join ' ') -eq 'DualNet Other') 'only the gateway folders go'
  $did.Clear();RemoveAll;Assert (!$did.Count) 'a second run finds nothing'
  Fresh;$vms=@($vms[1]);$switches=@($switches[1]);$tasks=@($tasks[2]);RemoveAll
@@ -184,6 +230,18 @@ try{
  $why='';try{RemoveAll}catch{$why=$_.Exception.Message};Assert ($why -like '*redirected*' -and !$did.Count -and (Test-Path "$pf\Other\file.txt")) 'redirected folder'
  [IO.Directory]::Delete("$pf\DualNetHome")
 }finally{if(Test-Path $temp){Remove-Item -LiteralPath $temp -Recurse -Force}}
+
+# What the installer does to a gateway's program.
+& {
+ $ErrorActionPreference='Stop';$sent=0;$has='';$kind='cloud'
+ function Saved {[pscustomobject]@{Kind=$kind;Stage='Ready';Gate='172.29.239.2'}}
+ function Admin($command){$script:lookedUp=$command;if($has){"VERSION = '$has'"}}
+ function SendProgram {$script:sent++}
+ $PSScriptRoot="$PSScriptRoot\src"
+ foreach($case in @('1.2.0',1),@('1.0.10',1),@('99.0.0',0)){$has=$case[0];$script:sent=0;Helper;Assert ($script:sent -eq $case[1]) "installer with gateway $has"}
+ $has='';$script:sent=0;Refuses {Helper} 'silent gateway';Assert ($script:sent -eq 0) 'silent gateway is left alone'
+ $has='1.0.0';$kind='manual';Helper;Assert ($script:sent -eq 0) 'manual gateway is left alone'
+}
 
 $version=[regex]::Match([IO.File]::ReadAllText("$PSScriptRoot\src\gateway.py"),"(?m)^VERSION = '([\d.]+)'").Groups[1].Value
 Assert ($version -and [IO.File]::ReadAllText("$PSScriptRoot\src\Connections.ps1").Contains("`$bundledGatewayVersion='$version'")) 'bundled gateway version matches'

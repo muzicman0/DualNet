@@ -120,6 +120,17 @@ class Setup:Form {
     try{Directory.Delete(d,true);}catch(IOException){}catch(UnauthorizedAccessException){}
    }
  }
+ // Gives the gateway VM the program that came with this version. The new app offers it if this can't.
+ static void UpdateGateway(){
+   if(!File.Exists(Path.Combine(gateway,"setup.json"))||ByHand())return;
+   try{
+    var info=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe"),
+     "-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File \""+Path.Combine(folder,"Gateway.ps1")+"\" Helper"){UseShellExecute=false,CreateNoWindow=true};
+    // A module path inherited from a newer PowerShell would hide the Windows modules.
+    info.EnvironmentVariables.Remove("PSModulePath");
+    using(var p=Process.Start(info))if(!p.WaitForExit(60000))p.Kill();
+   }catch(Exception){}   // DualNet itself is installed, which is what setup reports.
+ }
  static int Commit(bool remove,bool everything){
    if(!admin)throw new Exception("Windows administrator approval is required.");
    Safe(folder);Safe(link);
@@ -176,6 +187,7 @@ class Setup:Form {
       if(!Directory.EnumerateFileSystemEntries(d).Any())Directory.Delete(d);
     }
    }
+   UpdateGateway();
    return relaunch;
  }
  static string user=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DualNet");
@@ -260,7 +272,7 @@ class Setup:Form {
    if(all!=null)all.Enabled=false;
    int result;
    using(var p=Process.Start(new ProcessStartInfo(Application.ExecutablePath,everything?"/commit-remove-all":uninstall?"/commit-remove":"/commit-install"){UseShellExecute=true,Verb="runas"})){
-     if(everything)go.Text="Removing...";
+     if(everything)go.Text="Removing...";else if(!uninstall)go.Text="Installing...";
      while(!p.WaitForExit(50))Application.DoEvents();
      busy=false;   // Otherwise the window would refuse to close itself below.
      result=p.ExitCode;
@@ -287,6 +299,7 @@ class Setup:Form {
   finally{
    go.Enabled=cancel.Enabled=true;UseWaitCursor=busy=false;
    if(all!=null&&!complete){all.Enabled=!ByHand();go.Text=all.Checked?"Remove everything":"Remove";}
+   if(!uninstall&&!complete)go.Text=Installed()?"Update / repair":"Install";
   }
  }
  [STAThread]static int Main(string[] args){

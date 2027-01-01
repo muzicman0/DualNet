@@ -66,6 +66,9 @@ function RemoveAll {
   Start-Sleep -Milliseconds 800
   Get-NetRoute -AddressFamily IPv4 -PolicyStore ActiveStore | Where-Object {$_.RouteMetric -eq 77 -and $_.NextHop -ne '0.0.0.0' -and $_.ValidLifetime.TotalSeconds -le 305} | Remove-NetRoute -Confirm:$false
  }
+ if(Get-Command Get-DnsClientNrptRule -ErrorAction SilentlyContinue){
+  Get-DnsClientNrptRule | Where-Object Comment -eq 'DualNet device names' | ForEach-Object {Remove-DnsClientNrptRule -Name $_.Name -Force}
+ }
  if($p.VM){
   if($p.VM.State -notin 'Off','Saved'){Stop-VM -VM $p.VM -TurnOff -Force}
   Remove-VM -VM $p.VM -Force
