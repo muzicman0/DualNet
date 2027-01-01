@@ -36,8 +36,8 @@
      <StackPanel MaxWidth="860">
       <TextBlock x:Name="headline" Style="{DynamicResource Title}" TextWrapping="Wrap" Margin="0,0,0,18"/>
       <Border x:Name="homePrompt" Style="{DynamicResource Panel}" Margin="0,0,0,8" Visibility="Collapsed"><DockPanel>
-       <Button x:Name="homeNo" DockPanel.Dock="Right" Content="No" MinWidth="64" Margin="8,0,0,0"/><Button x:Name="homeYes" DockPanel.Dock="Right" Style="{DynamicResource Primary}" Content="Yes" MinWidth="64" Margin="16,0,0,0"/>
-       <StackPanel VerticalAlignment="Center"><TextBlock Text="Is this your home network?"/><TextBlock Style="{DynamicResource Muted}" Text="DualNet will remember this router and show when you're at home."/></StackPanel>
+       <Button x:Name="homeNo" VerticalAlignment="Center" DockPanel.Dock="Right" Content="No" MinWidth="64" Margin="8,0,0,0"/><Button x:Name="homeYes" VerticalAlignment="Center" DockPanel.Dock="Right" Style="{DynamicResource Primary}" Content="Yes" MinWidth="64" Margin="16,0,0,0"/>
+       <StackPanel VerticalAlignment="Center"><TextBlock Text="Is this your home network?"/><TextBlock Style="{DynamicResource Muted}" Text="DualNet will show when you're at home and won't ask on other networks. You can change this in Settings."/></StackPanel>
       </DockPanel></Border>
       <ItemsControl x:Name="networkList" Focusable="False">
        <ItemsControl.ItemTemplate><DataTemplate>
@@ -165,7 +165,7 @@
       <Button x:Name="saveNames" Content="Save names" HorizontalAlignment="Right" Margin="0,4,0,0" Visibility="Collapsed"/>
 
       <TextBlock Text="General" Style="{DynamicResource Section}"/>
-      <Border Style="{DynamicResource Panel}"><DockPanel MinHeight="32"><Button x:Name="homeButton" DockPanel.Dock="Right" Content="Remember this network" IsEnabled="False"/><StackPanel VerticalAlignment="Center" Margin="0,0,16,0"><TextBlock Text="Home network"/><TextBlock x:Name="homeText" Style="{DynamicResource Muted}"/></StackPanel></DockPanel></Border>
+      <Border Style="{DynamicResource Panel}"><DockPanel MinHeight="32"><Button x:Name="homeButton" VerticalAlignment="Center" DockPanel.Dock="Right" Content="Remember this network" IsEnabled="False"/><StackPanel VerticalAlignment="Center" Margin="0,0,16,0"><TextBlock Text="Home network"/><TextBlock x:Name="homeText" Style="{DynamicResource Muted}"/><Button x:Name="homeForget" Style="{DynamicResource Link}" Content="Forget home network" Margin="0,4,0,0" Visibility="Collapsed"/></StackPanel></DockPanel></Border>
       <Border Style="{DynamicResource Panel}"><DockPanel MinHeight="32"><ToggleButton x:Name="optRouter" DockPanel.Dock="Right" Style="{DynamicResource Switch}" AutomationProperties.Name="Use your router at home"/><StackPanel VerticalAlignment="Center" Margin="0,0,16,0"><TextBlock Text="Use your router at home"/><TextBlock x:Name="routerText" Style="{DynamicResource Muted}"/></StackPanel></DockPanel></Border>
       <Border Style="{DynamicResource Panel}"><DockPanel MinHeight="32"><ToggleButton x:Name="optStartup" DockPanel.Dock="Right" Style="{DynamicResource Switch}" AutomationProperties.Name="Start at sign-in"/><TextBlock Text="Start DualNet when I sign in" VerticalAlignment="Center"/></DockPanel></Border>
       <Border Style="{DynamicResource Panel}"><DockPanel MinHeight="32"><ToggleButton x:Name="optConfirm" DockPanel.Dock="Right" Style="{DynamicResource Switch}" AutomationProperties.Name="Confirm before disconnecting"/><TextBlock Text="Ask before disconnecting a network" VerticalAlignment="Center"/></DockPanel></Border>
@@ -174,7 +174,7 @@
       <TextBlock Text="Gateway" Style="{DynamicResource Section}"/>
       <Border Style="{DynamicResource Panel}"><DockPanel MinHeight="32"><Button x:Name="maintenance" DockPanel.Dock="Right" Content="View status"/><StackPanel VerticalAlignment="Center"><TextBlock Text="Updates and maintenance"/><TextBlock x:Name="maintenanceText" Style="{DynamicResource Muted}"/></StackPanel></DockPanel></Border>
       <Border Style="{DynamicResource Panel}"><DockPanel MinHeight="32"><ToggleButton x:Name="optRecover" DockPanel.Dock="Right" Style="{DynamicResource Switch}" AutomationProperties.Name="Start the gateway if it stops responding"/><StackPanel VerticalAlignment="Center" Margin="0,0,16,0"><TextBlock Text="Start the gateway if it stops responding"/><TextBlock Style="{DynamicResource Muted}" Text="Tries once after three failed checks. Windows may ask for approval. Hyper-V only."/></StackPanel></DockPanel></Border>
-      <Border Style="{DynamicResource Panel}"><DockPanel MinHeight="32"><Button x:Name="upgrade" DockPanel.Dock="Right" Content="Update"/><StackPanel VerticalAlignment="Center" Margin="0,0,16,0"><TextBlock Text="Update gateway helper"/><TextBlock Style="{DynamicResource Muted}" Text="Needed once after some DualNet updates. Requires the Debian password."/></StackPanel></DockPanel></Border>
+      <Border Style="{DynamicResource Panel}"><DockPanel MinHeight="32"><Button x:Name="upgrade" DockPanel.Dock="Right" Content="Update"/><StackPanel VerticalAlignment="Center" Margin="0,0,16,0"><TextBlock Text="Update gateway helper"/><TextBlock Style="{DynamicResource Muted}" Text="Needed once after some DualNet updates. May ask for the Debian password."/></StackPanel></DockPanel></Border>
       <Border Style="{DynamicResource Panel}"><DockPanel MinHeight="32"><Button x:Name="setup" DockPanel.Dock="Right" Content="Open"/><TextBlock Text="Network setup" VerticalAlignment="Center"/></DockPanel></Border>
 
       <TextBlock Text="Help" Style="{DynamicResource Section}"/>

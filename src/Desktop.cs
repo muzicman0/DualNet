@@ -99,15 +99,22 @@ partial class Desktop {
  internal void At(Place now){
   place=now;
   Ask();
-  Get<TextBlock>("homeText").Text=place.Home!=null?"You're on it now.":"Remember your home router so DualNet can tell being at home from being offline.";
-  var button=Get<Button>("homeButton");button.Content=place.Home!=null?"Forget":"Remember this network";button.IsEnabled=place.Current!=null;
+  Get<TextBlock>("homeText").Text=place.Home!=null?"You're on it now. DualNet won't ask about other networks."
+   :place.Defined?"Already set, so DualNet won't ask about other networks. If this network also leads home, such as Wi-Fi and Ethernet with different routers, add it."
+   :"Remember your home router so DualNet can tell being at home from being offline.";
+  var button=Get<Button>("homeButton");button.Content=place.Defined?"Add this network":"Remember this network";button.IsEnabled=place.Current!=null;
+  Show(button,place.Home==null);Show(Get<UIElement>("homeForget"),place.Defined);
   if(!testing)Poll();
  }
- // Asks once per router, and only when the answer would change what the cards say.
+ // Asks only while no home is remembered, once per router, and only when the answer would change what the cards say.
  void Ask(){Show(Get<UIElement>("homePrompt"),place.Likely||place.Unknown&&networks.Any(n=>n.Tone=="warn"||n.Tone=="off"));}
- void Remember(bool? home){
+ void Remember(bool home){
   if(place.Current==null||testing)return;
   try{Place.Remember(place.Current,home);Show(Get<UIElement>("homePrompt"),false);Locate(true);}catch(Exception e){Alert(e.Message,true);}
+ }
+ void ForgetHome(){
+  if(testing||Theme.Open>0||!Theme.Ask(window,"Forget your home network?",(place.Home==null?"You're not on it now, so you can only add it back once you're home. ":"")+"DualNet will ask again on the next network that could be your home.","Forget"))return;
+  try{Place.Forget();Locate(true);}catch(Exception e){Alert(e.Message,true);}
  }
  // Adds or removes the Windows task that uses the home router while at home.
  void UseRouter(bool on){
@@ -254,7 +261,7 @@ partial class Desktop {
   Option("optRecover","retry-gateway",true);
   Option("optRefresh","manual-refresh",false,delegate{next=DateTime.Now;});
   OnClick("homeYes",delegate{Remember(true);});OnClick("homeNo",delegate{Remember(false);});
-  OnClick("homeButton",delegate{Remember(place.Home!=null?(bool?)null:true);});
+  OnClick("homeButton",delegate{Remember(true);});OnClick("homeForget",delegate{ForgetHome();});
   Get<ToggleButton>("optRouter").Click+=delegate{UseRouter(!Paths.RouterAtHome);};
   var startup=Get<ToggleButton>("optStartup");
   try{using(var key=Registry.CurrentUser.OpenSubKey(run)){

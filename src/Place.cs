@@ -18,7 +18,8 @@ class Place {
  internal bool Online=true;    // Some adapter has a router.
  internal Router Home;         // The remembered router this PC is behind, if any.
  internal Router Current;      // The router in use, for remembering.
- internal bool Unknown;        // The router in use was never marked as home or not home.
+ internal bool Defined;        // A home router is remembered, whether or not this PC is behind it.
+ internal bool Unknown;        // No home is remembered, and the router in use was never marked as not home.
  internal bool Likely;         // Unknown, but the home router's address answers without DualNet.
  List<Router> homes=new List<Router>(); // Wi-Fi and Ethernet can both lead home.
  List<Router> seen=new List<Router>();
@@ -32,10 +33,10 @@ class Place {
   try{foreach(var line in File.ReadAllLines(file)){var a=line.Split(' ');if(a.Length==3&&(a[0]=="yes"||a[0]=="no"))known[a[1]+" "+a[2]]=a[0]=="yes";}}catch(IOException){}
   return known;
  }
- // Null forgets the router.
- internal static void Remember(Router r,bool? home){
-  var known=Load();
-  if(home==null)known.Remove(r.Id);else known[r.Id]=home.Value;
+ internal static void Remember(Router r,bool home){var known=Load();known[r.Id]=home;Save(known);}
+ // Works away from home too. Routers marked as not home stay that way.
+ internal static void Forget(){Save(Load().Where(k=>!k.Value).ToDictionary(k=>k.Key,k=>k.Value));}
+ static void Save(Dictionary<string,bool> known){
   Directory.CreateDirectory(Path.GetDirectoryName(file));
   File.WriteAllLines(file,known.Select(k=>(k.Value?"yes ":"no ")+k.Key));
  }
@@ -82,7 +83,8 @@ class Place {
   if(place.Home==null&&same&&!force&&last.Home!=null&&!last.missed&&routers.Any(r=>r.Ip==last.Home.Ip&&r.Mac=="")){place.Home=last.Home;place.homes=last.homes;place.missed=true;}
   string hop="";try{hop=Paths.Best("1.1.1.1").hop.ToString();}catch{}
   place.Current=place.Home??routers.Where(r=>r.Mac!="").OrderByDescending(r=>r.Ip==hop).FirstOrDefault();
-  place.Unknown=place.Home==null&&place.Current!=null&&!known.ContainsKey(place.Current.Id);
+  place.Defined=known.ContainsValue(true);
+  place.Unknown=!place.Defined&&place.Current!=null&&!known.ContainsKey(place.Current.Id);
   if(place.Unknown)try{
    var r=Paths.Best(Profile.Probe);
    place.Likely=r.index==place.Current.Index&&(r.hop.ip==0||r.hop.ToString()==place.Current.Ip)&&Answers(Profile.Probe);
@@ -99,7 +101,7 @@ class Place {
   }catch{return null;}
  }
  internal string Report(){
-  return "At home: "+(Home!=null?"yes":Unknown?"not answered":"no")+"   gateway VM answers: "+(GatewayAlive==null?"not checked":GatewayAlive.Value?"yes":"no")
+  return "At home: "+(Home!=null?"yes":Unknown?"not answered":Defined?"no, remembered elsewhere":"no")+"   gateway VM answers: "+(GatewayAlive==null?"not checked":GatewayAlive.Value?"yes":"no")
    +string.Concat(seen.Select(r=>"\r\nRouter "+r.Ip+"  "+(r.Mac==""?"no hardware address":r.Mac)+"  interface "+r.Index+(homes.Contains(r)?"  (home)":"")));
  }
 }
