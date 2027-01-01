@@ -47,13 +47,14 @@ The build produces Setup.exe and SHA256.txt. The default installer is unsigned. 
 
 ## Verify a build
 
-Run these commands from the repository root. GatewayTests.py requires Python 3.9 or newer.
+Run these commands from the repository root. The Python tests require Python 3.9 or newer.
 
 ~~~powershell
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\src\Assistant.ps1 Test
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\src\Subnets.ps1 Test
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\ConnectionTests.ps1
 python GatewayTests.py
+python TailnetTests.py
 (Start-Process .\Setup.exe -ArgumentList /verify -Wait -PassThru).ExitCode
 ~~~
 
