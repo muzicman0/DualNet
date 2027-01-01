@@ -2,7 +2,7 @@
 
 DualNet lets Windows apps use two Tailscale networks at the same time. The native Windows Tailscale client handles your primary network. A Debian VM in Hyper-V or VirtualBox connects to your secondary network and forwards traffic for the subnets and devices you select.
 
-**Current preview: 0.7.0**
+The current version is in [version.txt](version.txt), and the [changelog](CHANGELOG.md) lists what changed.
 
 ## What you can do
 
@@ -14,6 +14,18 @@ DualNet lets Windows apps use two Tailscale networks at the same time. The nativ
 - Allow selected TCP and UDP ports for individual secondary devices. Shared devices appear in the same list.
 - Disconnect the secondary tailnet while keeping the Debian VM available on its private management link. The secondary connection stays off across reboots until you reconnect.
 - Update the Windows app and resume where you left it. If Setup closed a visible dashboard or a tray-only instance, it reopens in the same mode after a successful update.
+
+## Updates
+
+The installed app looks for a new version every two hours, shows what changed, and installs it when you choose **Install and restart**. Automatic installation is an option in Settings. Every update is signed with DualNet's own key, and the app ignores anything that isn't. Versions before 0.8.0 can't do this, so install 0.8.0 by hand.
+
+To publish a version:
+
+1. Write what changed under **Unreleased** in [CHANGELOG.md](CHANGELOG.md), and commit and push everything else.
+2. Run `scripts\bump-version.ps1`. It raises the version, then commits and pushes it.
+3. Run `scripts\release.ps1`. It builds, tests, signs and publishes. With `-Unsigned` it skips Azure signing, and Windows shows an unknown publisher.
+
+`updates.json` holds the address where the app looks, and the public key. The private key is in `~\.dualnet\updater.key`, which `scripts\updater-key.ps1` makes once. Back it up. If it's lost, every PC needs one update by hand.
 
 ## Requirements
 

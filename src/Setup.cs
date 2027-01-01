@@ -14,10 +14,9 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 [assembly:AssemblyTitle("DualNet Setup")]
 [assembly:AssemblyProduct("DualNet")]
-[assembly:AssemblyVersion("0.7.0.0")]
 class Setup:Form {
  const string key=@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\DualNet.Desktop";
- const string version="0.7.0";
+ static readonly string version=Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
  const int ReopenDesktop=10, ReopenTray=11;
  static string pf=Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
  static string folder=Path.Combine(pf,"DualNet");
@@ -224,7 +223,7 @@ class Setup:Form {
    }catch(Exception){left+="The gateway's line is still in "+known+".\n\n";}
    return left;
  }
- bool uninstall,complete,busy;
+ bool uninstall,complete,busy,auto;
  CheckBox all;
  static void OpenDesktop(bool tray){
    using(Process.Start(new ProcessStartInfo(app, tray?"/tray":""){UseShellExecute=true,WorkingDirectory=folder})){}
@@ -236,8 +235,9 @@ class Setup:Form {
    var label=new Label{Text=text,Bounds=new Rectangle(32,y,508,ht),Font=new Font(bold?"Segoe UI Semibold":"Segoe UI",pt),ForeColor=navy};
    Controls.Add(label);return label;
  }
- internal Setup(bool remove){
-   uninstall=remove;
+ // With auto, the app asked for an update that the user already chose, so setup starts by itself.
+ internal Setup(bool remove,bool auto=false){
+   uninstall=remove;this.auto=auto;
    ClientSize=new Size(578,416);Text="DualNet Setup";Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);Font=new Font("Segoe UI",10);
    BackColor=Color.White;StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;
    L("DUALNET     /     WINDOWS 11     •     x64     /     "+version+" PREVIEW",28,25,9,true).ForeColor=accent;
@@ -262,6 +262,13 @@ class Setup:Form {
    cancel.Click+=delegate{Close();};Controls.Add(cancel);CancelButton=cancel;
    go=new Button{Text=remove?"Remove":existing?"Update / repair":"Install",Bounds=new Rectangle(371,345,174,43),BackColor=accent,ForeColor=Color.White,FlatStyle=FlatStyle.Flat};
    go.Click+=Perform;Controls.Add(go);
+   if(auto)Shown+=Perform;
+ }
+ // After a failed update, brings the app back if it was already closed.
+ void GiveUp(){
+  int session=Process.GetCurrentProcess().SessionId;
+  if(File.Exists(app)&&!Process.GetProcessesByName("DualNet").Any(p=>p.SessionId==session))OpenDesktop(false);
+  Close();
  }
  void Perform(object sender,EventArgs args){
   try{
@@ -278,7 +285,7 @@ class Setup:Form {
      result=p.ExitCode;
    }
    bool reopen=!uninstall&&(result==ReopenDesktop||result==ReopenTray);
-   if(result!=0&&!reopen)return;
+   if(result!=0&&!reopen){if(auto)GiveUp();return;}
    complete=true;
    string left=everything?RemoveUserFiles(line):"";
    heading.Text=everything?(left==""?"DualNet is removed":"DualNet is almost removed"):uninstall?"Desktop removed":"DualNet is installed";
@@ -295,6 +302,11 @@ class Setup:Form {
      OpenDesktop(result==ReopenTray);
      Close();
    }
+  }catch(System.ComponentModel.Win32Exception ex){
+   // 1223: the Windows prompt was declined. The app is still open and says so.
+   busy=false;
+   if(!auto||ex.NativeErrorCode!=1223)MessageBox.Show(this,ex.Message,"DualNet Setup");
+   if(auto)GiveUp();
   }catch(Exception ex){MessageBox.Show(this,ex.Message,"DualNet Setup");}
   finally{
    go.Enabled=cancel.Enabled=true;UseWaitCursor=busy=false;
@@ -311,8 +323,12 @@ class Setup:Form {
      finally{if(Directory.Exists(d)){foreach(string n in files)File.Delete(Path.Combine(d,n));Directory.Delete(d);}}
      return 0;
    }
-   if(args.Length==1&&(args[0]=="/commit-install"||args[0]=="/commit-remove"||args[0]=="/commit-remove-all"))return Commit(args[0]!="/commit-install",args[0]=="/commit-remove-all");
-   Application.Run(new Setup(args.Contains("/remove")));return 0;
+   if(args.Length==1&&(args[0]=="/commit-install"||args[0]=="/commit-remove"||args[0]=="/commit-remove-all")){
+     // Nothing can replace this file between the approval and the copy to Program Files.
+     using(new FileStream(Application.ExecutablePath,FileMode.Open,FileAccess.Read,FileShare.Read))
+      return Commit(args[0]!="/commit-install",args[0]=="/commit-remove-all");
+   }
+   Application.Run(new Setup(args.Contains("/remove"),args.Contains("/update")&&Installed()));return 0;
   }catch(OperationCanceledException){return 1;}
   catch(Exception ex){if(!args.Contains("/verify"))MessageBox.Show(ex.Message,"DualNet Setup");return 1;}
  }

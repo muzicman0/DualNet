@@ -3,14 +3,20 @@
         Background="{DynamicResource Bg}" FontFamily="{DynamicResource Body}" FontSize="14" Foreground="{DynamicResource Text}">
  <Grid>
   <Grid.ColumnDefinitions><ColumnDefinition Width="216"/><ColumnDefinition/></Grid.ColumnDefinitions>
-  <StackPanel Margin="10,14,6,0">
+  <DockPanel Margin="10,14,6,16" LastChildFill="False">
+   <StackPanel DockPanel.Dock="Bottom" Margin="14,0,0,0">
+    <Button x:Name="updateLink" Style="{DynamicResource Link}" HorizontalAlignment="Left" Margin="0,0,0,4" Visibility="Collapsed"/>
+    <TextBlock x:Name="sideVersion" Style="{DynamicResource Muted}"/>
+   </StackPanel>
+   <StackPanel DockPanel.Dock="Top">
    <RadioButton x:Name="navOverview" Style="{DynamicResource Nav}" Tag="&#xE80F;" Content="Overview" IsChecked="True"/>
    <RadioButton x:Name="navDevices" Style="{DynamicResource Nav}" Tag="&#xE772;" Content="Devices"/>
    <RadioButton x:Name="navSubnets" Style="{DynamicResource Nav}" Tag="&#xE968;" Content="Subnets"/>
    <RadioButton x:Name="navSettings" Style="{DynamicResource Nav}" Tag="&#xE713;">
     <StackPanel Orientation="Horizontal"><TextBlock Text="Settings"/><Ellipse x:Name="settingsDot" Style="{DynamicResource Dot}" Tag="warn" Margin="8,2,0,0" ToolTip="Maintenance needs attention"/></StackPanel>
    </RadioButton>
-  </StackPanel>
+   </StackPanel>
+  </DockPanel>
 
   <DockPanel Grid.Column="1" Margin="22,18,22,18">
    <!-- Appears only when there is something to save. -->
@@ -35,6 +41,10 @@
     <ScrollViewer x:Name="pageOverview" VerticalScrollBarVisibility="Auto" Focusable="False">
      <StackPanel MaxWidth="860">
       <TextBlock x:Name="headline" Style="{DynamicResource Title}" TextWrapping="Wrap" Margin="0,0,0,18"/>
+      <Border x:Name="updatePrompt" Style="{DynamicResource Panel}" Margin="0,0,0,8" Visibility="Collapsed"><DockPanel>
+       <Button x:Name="updateLater" VerticalAlignment="Top" DockPanel.Dock="Right" Content="Later" MinWidth="64" Margin="8,0,0,0"/><Button x:Name="updateInstall" VerticalAlignment="Top" DockPanel.Dock="Right" Style="{DynamicResource Primary}" MinWidth="140" Margin="16,0,0,0"/>
+       <StackPanel VerticalAlignment="Center"><TextBlock x:Name="updateTitle"/><ScrollViewer MaxHeight="150" VerticalScrollBarVisibility="Auto" Focusable="False"><TextBlock x:Name="updateNotes" Style="{DynamicResource Muted}" Margin="0,2,0,0"/></ScrollViewer></StackPanel>
+      </DockPanel></Border>
       <Border x:Name="homePrompt" Style="{DynamicResource Panel}" Margin="0,0,0,8" Visibility="Collapsed"><DockPanel>
        <Button x:Name="homeNo" VerticalAlignment="Center" DockPanel.Dock="Right" Content="No" MinWidth="64" Margin="8,0,0,0"/><Button x:Name="homeYes" VerticalAlignment="Center" DockPanel.Dock="Right" Style="{DynamicResource Primary}" Content="Yes" MinWidth="64" Margin="16,0,0,0"/>
        <StackPanel VerticalAlignment="Center"><TextBlock Text="Is this your home network?"/><TextBlock x:Name="homePromptText" Style="{DynamicResource Muted}"/></StackPanel>
@@ -185,6 +195,12 @@
       <Border x:Name="optNamesRow" Style="{DynamicResource Panel}"><DockPanel MinHeight="32"><ToggleButton x:Name="optNames" DockPanel.Dock="Right" Style="{DynamicResource Switch}" AutomationProperties.Name="Find gateway devices by name"/><StackPanel VerticalAlignment="Center" Margin="0,0,16,0"><TextBlock Text="Find gateway devices by name"/><TextBlock Style="{DynamicResource Muted}" Text="Use full Tailscale names, such as nas.tail1234.ts.net, for the devices you allow. Windows asks for approval."/></StackPanel></DockPanel></Border>
       <Border Style="{DynamicResource Panel}"><DockPanel MinHeight="32"><Button x:Name="upgrade" DockPanel.Dock="Right" Content="Update"/><StackPanel VerticalAlignment="Center" Margin="0,0,16,0"><TextBlock Text="Update gateway helper"/><TextBlock x:Name="upgradeText" Style="{DynamicResource Muted}"/></StackPanel></DockPanel></Border>
       <Border Style="{DynamicResource Panel}"><DockPanel MinHeight="32"><Button x:Name="setup" DockPanel.Dock="Right" Content="Open"/><TextBlock Text="Network setup" VerticalAlignment="Center"/></DockPanel></Border>
+
+      <StackPanel x:Name="updateSection">
+       <TextBlock Text="DualNet updates" Style="{DynamicResource Section}"/>
+       <Border Style="{DynamicResource Panel}"><DockPanel MinHeight="32"><Button x:Name="updateCheck" DockPanel.Dock="Right" VerticalAlignment="Center"/><StackPanel VerticalAlignment="Center" Margin="0,0,16,0"><TextBlock Text="New versions"/><TextBlock x:Name="updateText" Style="{DynamicResource Muted}"/></StackPanel></DockPanel></Border>
+       <Border Style="{DynamicResource Panel}"><DockPanel MinHeight="32"><ToggleButton x:Name="optAppUpdates" DockPanel.Dock="Right" Style="{DynamicResource Switch}" AutomationProperties.Name="Install DualNet updates automatically"/><StackPanel VerticalAlignment="Center" Margin="0,0,16,0"><TextBlock Text="Install DualNet updates automatically"/><TextBlock Style="{DynamicResource Muted}" Text="Starts while you're using this PC. Windows still asks for approval."/></StackPanel></DockPanel></Border>
+      </StackPanel>
 
       <TextBlock Text="Help" Style="{DynamicResource Section}"/>
       <Border Style="{DynamicResource Panel}"><DockPanel MinHeight="32"><Button x:Name="guide" DockPanel.Dock="Right" Content="Open"/><TextBlock Text="User guide" VerticalAlignment="Center"/></DockPanel></Border>

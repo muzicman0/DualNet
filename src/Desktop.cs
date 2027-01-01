@@ -86,6 +86,7 @@ partial class Desktop {
   Get<ToggleButton>("optNames").IsEnabled=Get<ToggleButton>("optUpdates").IsEnabled=idle&&Gateway.State!="Checking"&&Gateway.State!="Unavailable"&&Gateway.State!="Wrong gateway";
   var maintenance=Get<Button>("maintenance");maintenance.IsEnabled=!busy&&!wantDetails;maintenance.Content=wantDetails?"Checking...":"View status";
   Show(Get<UIElement>("settingsDot"),maintenanceAttention);Show(Get<UIElement>("helperPrompt"),helperOld);
+  ShowUpdate();
  }
 
  readonly bool oneClick=Profile.OneClick; // Only the gateway VM that setup creates can hold more networks.
@@ -325,7 +326,7 @@ partial class Desktop {
    if(Theme.Ask(window,"Route diagnostics",report,"Copy","Close"))
     try{Clipboard.SetText(report);Alert("Copied. The text includes private addresses.");}catch{Alert("The clipboard is in use. Try again.",true);}
   });
-  var version=Assembly.GetExecutingAssembly().GetName().Version;
+  UpdateSettings();
   Get<TextBlock>("version").Text="DualNet "+version.ToString(3)+" preview"+Built();
  }
 
@@ -374,7 +375,7 @@ partial class Desktop {
  void Tick(){
   if(closing)return;
   if(DateTime.Now>=noticeUntil)Quiet();
-  Poll();
+  Poll();WatchUpdates();
   if(window.IsVisible&&window.WindowState!=WindowState.Minimized&&Profile.Paired&&On("optRefresh")&&!busy&&!Dirty&&Theme.Open==0&&DateTime.Now>=next)Refresh();
  }
 

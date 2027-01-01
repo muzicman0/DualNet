@@ -7,7 +7,6 @@ using System.Linq;
 using System.Collections.Generic;
 using System.Reflection;
 [assembly: AssemblyTitle("DualNet")]
-[assembly: AssemblyVersion("0.7.0.0")]
 [assembly: AssemblyProduct("DualNet")]
 // Selects current WPF behavior, including per-monitor scaling.
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]

@@ -1,4 +1,4 @@
-﻿DualNet Desktop 0.7.0 • Windows 11 x64 preview
+﻿DualNet Desktop • Windows 11 x64 preview
 
 Use this preview on a test PC before wider deployment. It assumes a single Windows operator and administrator account. The secondary gateway carries traffic for the whole host. Only connect networks whose administrators permit this arrangement.
 
@@ -48,7 +48,10 @@ Two networks can't use the same addresses on this PC. If a subnet overlaps one t
 To remove an added network, expand it on the Overview page and choose Remove. The gateway signs out of it, and its subnets and devices can no longer be reached from this PC. If the gateway can't sign out, delete it in that network's Tailscale admin console. The network from first-time setup can't be removed this way. Use your router at home applies only to that first gateway network.
 Device names
 With Settings > Find gateway devices by name on, this PC can use the full Tailscale name of a device on a gateway network, such as nas.tail1234.ts.net. It works for devices that are allowed on the Devices page, and that page shows each full name. Short names such as nas still belong to the network that Windows Tailscale uses. Windows sends only lookups below the gateway networks' own ts.net domains to the gateway. The gateway answers them itself and refuses every other name. Devices shared from another network, and DNS records that a network's owner added, aren't covered. If your organization sets Windows name rules by policy, Windows uses those instead.
-Automatic updates
+DualNet updates
+The version is at the bottom of the side panel. DualNet looks for a new version shortly after it starts and every two hours, or when you choose Settings > Check now. When there is one, the Overview page shows what changed. Choose Install and restart to install it, or Later to hide the notice. A link above the version number brings it back. Windows asks for approval, and then DualNet closes, updates and opens again. Your gateway and settings are kept. With Settings > Install DualNet updates automatically on, the installation starts by itself while you are using the PC, once for each version. Windows still asks for approval. DualNet installs only updates that are signed with its own key.
+
+Gateway updates
 With Settings > Update the gateway automatically on, the gateway installs Tailscale and Debian updates between about 2 and 6 in the morning, and restarts if an update needs it. If the PC was asleep for three nights, it updates while the PC is on, without restarting the VM. All gateway networks share these updates. Tailscale on Windows updates through its own setting, and the gateway helper comes with DualNet Desktop.
 One Windows task, DualNet-Networks-v1, keeps the routes of all added networks. It exists only while an added network has an allowed subnet or device. A manually created gateway doesn't support added networks.
 
