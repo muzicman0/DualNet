@@ -1,4 +1,6 @@
 # Offline checks for one-click setup. Creates nothing outside a temporary folder.
+param([string]$Mode)
+if($Mode -eq 'Fail'){Write-Host 'The reason';Write-Host 'More';exit 1}
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot\src\Gateway.ps1" Library
 function Assert($ok,[string]$what){if(!$ok){throw "Failed: $what"}}
@@ -48,6 +50,42 @@ try{
  Refuses {Discard} 'finished gateway is never discarded'
  '{"VM":"x","Stage":"Ready for Debian installation"}' | Set-Content "$root\setup.json"
  Refuses {Discard} 'manual gateway is never discarded'
+ # Choosing subnets keeps the other networks' approvals and asks Windows once.
+ $user="$temp\user";$null=New-Item -ItemType Directory "$user\Key"
+ $sent=New-Object Collections.ArrayList;$asked=New-Object Collections.ArrayList
+ function Ask($request){
+  $null=$sent.Add(($request | ConvertTo-Json -Compress -Depth 6))
+  '{"ok":true,"tailnets":[{"id":"t1","main":"10.1.0.0/16","subnets":["10.1.0.0/16"],"peers":[]},{"id":"t2","main":null,"subnets":["10.9.0.0/16"],"peers":[{"id":"n1","ip":"100.80.1.2","tcp":[22],"udp":[]}]}]}' | ConvertFrom-Json
+ }
+ function Elevated([string]$file,[string]$arguments){$null=$asked.Add("$file $arguments")}
+ $Subnet='10.1.0.0/16';$Extra='10.2.0.0/24,10.3.0.0/24';$AtHome=$true
+ Choose
+ $policy=($sent[-1] | ConvertFrom-Json)
+ Assert ($policy.op -eq 'policy' -and ($policy.networks.t1.subnets -join ' ') -eq '10.1.0.0/16 10.2.0.0/24 10.3.0.0/24') 'several subnets approved'
+ Assert ($sent[-1].Contains('"tcp":[22]') -and $sent[-1].Contains('"udp":[]') -and $sent[-1].Contains('"subnets":["10.9.0.0/16"]')) 'other network unchanged'
+ Assert (((Get-Content "$user\subnets.next") -join ' ') -eq '10.2.0.0/24 10.3.0.0/24' -and (Test-Path "$user\Key\paired")) 'extra subnets saved'
+ Assert ($asked.Count -eq 1 -and $asked[0] -eq 'Gateway.ps1 Connect -Extra yes -AtHome') 'one Windows approval'
+ $Extra='';$sent.Clear();Choose
+ Assert ($sent[-1].Contains('"subnets":["10.1.0.0/16"]') -and !(Get-Content "$user\subnets.next")) 'single subnet stays a list'
+
+ # The elevated part reports progress and passes on the first line of a failure.
+ $steps=New-Object Collections.ArrayList
+ function Step([int]$percent,[string]$text){$null=$steps.Add($percent)}
+ $parts=New-Object Collections.ArrayList;$realPart=${function:Part}
+ function Part([string]$file,[string]$mode,[string]$trouble){$null=$parts.Add("$file $mode")}
+ $Extra='yes';Connect
+ Assert (($parts -join ',') -eq 'Assistant.ps1 Routes,Subnets.ps1 Install,AtHome.ps1 Install' -and ($steps -join ',') -eq '10,45,70,100') 'route steps'
+ ${function:Part}=$realPart
+ $why='';try{Part '..\SetupTests.ps1' 'Fail' 'Trouble.'}catch{$why=$_.Exception.Message}
+ Assert ($why -eq 'Trouble. The reason') 'failure reason'
+
+ # Each state the first start reports has a step, in increasing order.
+ $script:queue=[Collections.Queue]@('','packages','update','','install','gateway','ready')
+ function Admin($command){$script:queue.Dequeue()}
+ function Start-Sleep($Seconds){}
+ foreach($m in [regex]::Matches($data,'echo (\w+) > /run/dualnet-setup')){Assert ($m.Groups[1].Value -in 'packages','update','install','gateway','failed') 'known first start state'}
+ $steps.Clear();WaitForGateway
+ Assert (($steps -join ',') -eq '61,66,72,78,92') 'first start progress'
 }finally{Remove-Item -LiteralPath $temp -Recurse -Force}
 
 $version=[regex]::Match([IO.File]::ReadAllText("$PSScriptRoot\src\gateway.py"),"(?m)^VERSION = '([\d.]+)'").Groups[1].Value

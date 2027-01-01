@@ -106,8 +106,12 @@ partial class Desktop {
   Show(button,place.Home==null);Show(Get<UIElement>("homeForget"),place.Defined);
   if(!testing)Poll();
  }
- // Asks only while no home is remembered, once per router, and only when the answer would change what the cards say.
- void Ask(){Show(Get<UIElement>("homePrompt"),place.Likely||place.Unknown&&networks.Any(n=>n.Tone=="warn"||n.Tone=="off"));}
+ // Asks only while no home is remembered, once per router, and only when the answer would change something.
+ void Ask(){
+  bool router=Paths.RouterAtHome;
+  Get<TextBlock>("homePromptText").Text=(router?"If you say yes, DualNet uses your router instead of the gateway VM whenever you're here.":"DualNet will show when you're at home.")+" It won't ask on other networks. You can change this in Settings.";
+  Show(Get<UIElement>("homePrompt"),place.Likely||place.Unknown&&(router||networks.Any(n=>n.Tone=="warn"||n.Tone=="off")));
+ }
  void Remember(bool home){
   if(place.Current==null||testing)return;
   try{Place.Remember(place.Current,home);Show(Get<UIElement>("homePrompt"),false);Locate(true);}catch(Exception e){Alert(e.Message,true);}

@@ -552,14 +552,18 @@ def op_remove(cfg, req):
     if req.get('confirm') != t['name']:
         raise Refused('Removal was not confirmed.')
     ident = t['id']
-    cfg['tailnets'].remove(t)
+    t.update(subnets=[], peers=[])
+    t.pop('main', None)
     save(cfg)
-    sync(cfg)              # Withdraw access before taking anything apart.
+    sync(cfg)              # Withdraw access first, but keep its internet path: signing out needs it.
     signed_out = True
     try:
         tailscale(ident, 'logout', timeout=20)
     except (OSError, subprocess.SubprocessError):
         signed_out = False  # Offline: the user can delete the device in the admin console.
+    cfg['tailnets'].remove(t)
+    save(cfg)
+    sync(cfg)
     systemctl('disable', '--now', daemon(ident), check=False)
     systemctl('stop', space(ident), check=False)
     namespace_down(ident)

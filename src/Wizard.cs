@@ -17,7 +17,7 @@ static class Wizard {
   Button ok=(Button)w.FindName("ok"),resume=(Button)w.FindName("resume"),guide=(Button)w.FindName("guide");
   ((TextBlock)w.FindName("heading")).Text=locked?"Review your networks":"Set up your networks";
   ((TextBlock)w.FindName("intro")).Text=locked?"DualNet found an existing gateway. Saving here doesn't restart or change it."
-   :"Your main Tailscale account stays signed in on Windows. A small Debian VM connects to the second one. The user guide covers the VM steps.";
+   :"Your main Tailscale account stays signed in on Windows. A small Debian VM connects to the other one. The user guide covers the VM steps.";
   Action<string> fail=delegate(string s){error.Text=s;error.Visibility=s==""?Visibility.Collapsed:Visibility.Visible;};
   fail(warning);
   subnet.Text=Profile.Home;router.Text=Profile.Probe;gateway.Text=Profile.Gateway;

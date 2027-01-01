@@ -87,7 +87,8 @@ function Step($want,$known){
   if(!$good.Count){$null=New-NetRoute -DestinationPrefix $p -InterfaceIndex $home1.InterfaceIndex -NextHop $home1.NextHop -RouteMetric $metric -PolicyStore ActiveStore @lease}
   elseif($good[0].ValidLifetime.TotalSeconds -lt 180){$good[0] | Set-NetRoute @lease}
  }
- if($home1){"At home. $used of $(@($want).Count) subnets use router $($home1.NextHop)."+$(if($used -lt @($want).Count){' The rest already have another route.'})}else{'Away from home. The gateway VM handles its subnets.'}
+ if($home1){"At home. $used of $(@($want).Count) subnets use router $($home1.NextHop)."+$(if($used -lt @($want).Count){' The rest already have another route.'})}elseif($known.Values -notcontains $true){'On. It starts once you remember your home network.'}
+ else{'Away from home. The gateway VM handles its subnets.'}
 }
 if($Mode -eq 'Test'){return}
 function Elevate($action){

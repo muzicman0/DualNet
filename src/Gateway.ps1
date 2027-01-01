@@ -1,7 +1,7 @@
-# One-click gateway setup. Build, HyperV and Upgrade run elevated; the rest run as the user.
+# One-click gateway setup. Build, HyperV, Upgrade and Connect run elevated; the rest run as the user.
 # Answers are key=value lines on standard output. Errors are one sentence and exit code 1.
-param([ValidateSet('Check','EnableHyperV','Create','Login','Poll','Choose','Update','Library','HyperV','Build','Upgrade')][string]$Mode='Check',
- [string]$Gate,[string]$Name,[string]$Subnet,[string]$Key,[string]$Device,[switch]$Change)
+param([ValidateSet('Check','EnableHyperV','Create','Login','Poll','Choose','Update','Library','HyperV','Build','Upgrade','Connect')][string]$Mode='Check',
+ [string]$Gate,[string]$Name,[string]$Subnet,[string]$Extra,[string]$Key,[string]$Device,[switch]$Change,[switch]$AtHome)
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $sys="$env:windir\System32"
@@ -57,11 +57,14 @@ function Covers([string]$prefix,[string]$base){
 }
 function Check {
  $s=Saved
+ 'free={0}' -f ([IO.DriveInfo]$env:ProgramFiles.Substring(0,1)).AvailableFreeSpace
+ $os=Get-CimInstance Win32_OperatingSystem
+ 'memory={0}' -f ($os.TotalVisibleMemorySize*1KB);'unused={0}' -f ($os.FreePhysicalMemory*1KB)
  if($s -and $s.Kind -ne 'cloud'){'state=older';return}
  if(!(Test-Path "$bin\ssh.exe")){'state=no-ssh';return}
  if($s -and $s.Stage -eq 'Ready'){'state=created';"gate=$($s.Gate)";return}
  if(!(Get-Service vmms -ErrorAction SilentlyContinue) -or !(Get-Command Get-VMSwitch -ErrorAction SilentlyContinue)){
-  if((Get-CimInstance Win32_OperatingSystem).OperatingSystemSKU -in 98,99,100,101){'state=home-edition'}
+  if($os.OperatingSystemSKU -in 98,99,100,101){'state=home-edition'}
   elseif(!(Get-CimInstance Win32_ComputerSystem).HypervisorPresent -and !(Get-CimInstance Win32_Processor | Where-Object VirtualizationFirmwareEnabled)){'state=no-virtualization'}
   else{'state=no-hyperv'}
   return
@@ -139,9 +142,17 @@ function Poll {
 }
 function Choose {
  # The profile is already saved. Once this is recorded, Network setup can add missing route tasks by itself.
- $null=Ask @{op='main';id=(First).id;subnet=$Subnet}
+ $id=(First).id
+ $more=@($Extra -split ',' | Where-Object {$_ -and $_ -ne $Subnet})
+ $null=Ask @{op='main';id=$id;subnet=$Subnet}
+ # The gateway replaces every network's approvals at once, so the others go back unchanged.
+ $wanted=@{}
+ foreach($t in (Ask @{op='status'}).tailnets){$wanted[$t.id]=@{subnets=@($t.subnets);peers=@($t.peers)}}
+ $wanted[$id].subnets=@($Subnet)+$more
+ $null=Ask @{op='policy';networks=$wanted}
+ [IO.File]::WriteAllLines("$user\subnets.next",[string[]]$more,[Text.Encoding]::ASCII)
  'paired' | Set-Content "$user\Key\paired"
- Elevated 'Assistant.ps1' 'Routes'
+ Elevated 'Gateway.ps1' ('Connect'+$(if($more -or (Test-Path "$env:ProgramFiles\DualNetSubnets\approved.txt")){' -Extra yes'})+$(if($AtHome){' -AtHome'}))
 }
 
 # --- Elevated ------------------------------------------------------------
@@ -197,7 +208,7 @@ function GetImage([string]$work){
  if($p.ExitCode){throw 'The Debian download was interrupted. Try again.'}
  Step 40 'Checking the download'
  if((Get-FileHash $file -Algorithm SHA512).Hash -ne $want[0]){throw 'The Debian download did not match its checksum. Try again.'}
- Step 43 'Preparing the disk'
+ Step 43 'Unpacking Debian'
  & "$sys\tar.exe" -xf $file -C $work disk.raw
  if($LASTEXITCODE){throw 'Could not unpack the Debian image.'}
 }
@@ -217,12 +228,14 @@ function VhdFooter([uint64]$size){
 }
 function MakeDisk([string]$work,[string]$disk){
  # A fixed VHD is the raw disk plus a footer. Hyper-V can convert that without other tools.
+ Step 47 'Copying the disk'
  $in=[IO.File]::OpenRead("$work\disk.raw")
  try{
   if($in.Length%1MB){throw 'Unexpected Debian image size.'}
   $out=[IO.File]::Create("$work\disk.vhd")
   try{$in.CopyTo($out,4MB);$foot=VhdFooter $in.Length;$out.Write($foot,0,512)}finally{$out.Dispose()}
  }finally{$in.Dispose()}
+ Step 51 'Converting the disk for Hyper-V'
  Convert-VHD -Path "$work\disk.vhd" -DestinationPath $disk -VHDType Dynamic
  Resize-VHD -Path $disk -SizeBytes 16GB
 }
@@ -280,7 +293,9 @@ write_files:
       get() { curl -fsSL --proto =https --connect-timeout 10 --retry 8 --retry-all-errors --retry-delay 2 "`$1" -o "`$2"; }
       get `$base/trixie.noarmor.gpg /usr/share/keyrings/tailscale-archive-keyring.gpg
       get `$base/trixie.tailscale-keyring.list /etc/apt/sources.list.d/tailscale.list
+      echo update > /run/dualnet-setup
       apt-get -o Acquire::Retries=5 update
+      echo install > /run/dualnet-setup
       apt-get -o Acquire::Retries=5 install -y nftables tailscale
       echo gateway > /run/dualnet-setup
       /usr/bin/python3 -I /usr/local/lib/dualnet/gateway.py install uplink transit $Gate $Device "ssh-ed25519 $Key"
@@ -336,14 +351,17 @@ function Admin([string]$command){
  finally{Pop-Location}
 }
 function WaitForGateway {
- $started=Get-Date
+ # What the gateway's first start reports in /run/dualnet-setup.
+ $work=@{packages=66,'Adding the Tailscale package source';update=72,'Getting the Debian package lists';install=78,'Installing Tailscale';gateway=92,'Starting the gateway program'}
+ $started=Get-Date;$percent=0
  while($true){
   $seconds=((Get-Date)-$started).TotalSeconds
   $stage=(Admin 'if sudo test -f /var/lib/dualnet/ready; then echo ready; else cat /run/dualnet-setup; fi') -join ''
   if($stage -eq 'ready'){return}
   if($stage -eq 'failed'){throw 'The gateway VM could not install its software. Check your internet connection, then try again.'}
   if($seconds -gt $(if($stage){600}else{180})){throw 'The gateway VM did not finish starting. Try again.'}
-  if($stage){Step ([math]::Min(97,65+$seconds/3)) 'Installing Tailscale in the gateway'}else{Step 62 'Starting the gateway'}
+  $now=if($work[$stage]){$work[$stage]}elseif(!$percent){61,'Starting Debian. The first start takes the longest.'}
+  if($now){$percent=[math]::Max($percent,$now[0]);Step $percent $now[1]}
   Start-Sleep 2
  }
 }
@@ -376,7 +394,9 @@ function Build {
  $macs=FreshMacs
  MakeSeed "$root\work\seed" "$root\vm\seed.iso" (SeedFiles $macs)
  foreach($f in "$root\admin\host","$root\work"){Remove-Item -LiteralPath $f -Recurse -Force}
+ Step 57 'Creating a private network for the gateway'
  PrivateLink
+ Step 59 'Creating the virtual machine'
  $vm=MakeVM "$root\vm\gateway.vhdx" "$root\vm\seed.iso" $macs
  Step 60 'Starting the gateway'
  WaitForGateway
@@ -403,6 +423,23 @@ function Upgrade {
  if($LASTEXITCODE){throw 'The gateway program was updated, but its Debian packages were not. Check its internet connection.'}
  Step 100 'The gateway is up to date'
 }
+function Part([string]$file,[string]$mode,[string]$trouble){
+ # These scripts end with exit, so each gets its own process.
+ $out=@(& "$sys\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "$PSScriptRoot\$file" $mode)
+ if($LASTEXITCODE){throw "$trouble $($out | Where-Object {$_} | Select-Object -First 1)".Trim()}
+}
+function Connect {
+ Step 10 'Adding the main route'
+ Part 'Assistant.ps1' 'Routes' 'Windows could not add the route.'
+ if($Extra){
+  Step 45 'Adding the other subnets'
+  Part 'Subnets.ps1' 'Install' 'Windows could not add the other subnets.'
+ }
+ Step 70 'Applying your home router choice'
+ if($AtHome){Part 'AtHome.ps1' 'Install' 'Windows could not set up your home router.'}
+ elseif(Test-Path "$env:ProgramFiles\DualNetAtHome\AtHome.ps1"){Part 'AtHome.ps1' 'Remove' 'Windows could not turn off your home router.'}
+ Step 100 'Finishing'
+}
 function HyperV {
  $null=New-Item -ItemType Directory -Force -Path $root
  Step 1 'Turning on Hyper-V'
@@ -422,7 +459,7 @@ try{
   default{& $Mode}
  }
 }catch{
- if($Mode -in 'HyperV','Build','Upgrade'){try{[IO.File]::WriteAllText("$root\progress.txt",'error|'+$_.Exception.Message)}catch{}}
+ if($Mode -in 'HyperV','Build','Upgrade','Connect'){try{[IO.File]::WriteAllText("$root\progress.txt",'error|'+$_.Exception.Message)}catch{}}
  $_.Exception.Message
  exit 1
 }

@@ -162,6 +162,20 @@ with patch.dict(space, stubs):
     with patch('shutil.rmtree') as erase:
         assert ask({'op': 'remove', 'id': 't1', 'confirm': 'Work'})['signedOut']
         assert {c.args[0].as_posix() for c in erase.call_args_list} == {'/var/lib/dualnet/t1', '/etc/netns/t1'}
+    # Signing out happens with this PC's access withdrawn and the tailnet's internet path still open.
+    order = []
+    def track(*args, **kw):
+        if 'logout' in args or 'disable' in args:
+            order.append(args[-1] if 'logout' in args else 'stop')
+        return ''
+    def watch(cfg):
+        first = next((t for t in cfg['tailnets'] if t['id'] == 't1'), None)
+        path = 'iifname "dn1h" oifname "%s"' % cfg['uplink'] in gw['host_rules'](cfg, {})
+        order.append((path, bool(first and (first['subnets'] or first['peers'] or first.get('main')))))
+        return {}, {}
+    with patch.dict(space, run=track, sync=watch), patch('shutil.rmtree'):
+        assert ask({'op': 'remove', 'id': 't1', 'confirm': 'Work'})['signedOut']
+    assert order == [(True, False), 'logout', (False, False), 'stop'], order
     wanted = {**{t['id']: BLANK for t in CFG['tailnets']}, 't1': {'subnets': ['10.1.0.0/16'], 'peers': []}}
     assert ask({'op': 'policy', 'networks': wanted})['ok'] and saved[-1]['tailnets'][0]['subnets'] == ['10.1.0.0/16']
 

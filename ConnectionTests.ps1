@@ -124,6 +124,7 @@ $yes=@{"192.168.1.1 $mac"=$true}
 foreach($r in (NewRoute '0.0.0.0/0' '192.168.1.1' 5 0),(NewRoute '192.168.1.0/24' '0.0.0.0' 5 256),(NewRoute $lan $gw 8 73),(NewRoute $extra $gw 8 76),(NewRoute '100.90.12.3/32' $gw 8 75)){$null=$table.Add($r)}
 $answer=$mac
 Assert (!@(Tick @{}).Count) 'used an unknown router'
+Assert ($text -like 'On. It starts once*') 'wrong status without a home'
 $r=@(Tick $yes)
 Assert ($r.Count -eq 2 -and !($r | Where-Object {$_.NextHop -ne '192.168.1.1' -or $_.InterfaceIndex -ne 5})) 'did not use the home router'
 Assert ($text -like 'At home. 2 of 2 *') 'wrong status'

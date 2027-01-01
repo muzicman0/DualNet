@@ -188,7 +188,7 @@ class Setup:Form {
    if(result!=0&&!reopen)return;
    complete=true;
    heading.Text=uninstall?"Desktop removed":"DualNet is installed";
-   body.Text=uninstall?"Your gateway and network configuration are unchanged.":"Open DualNet to review an existing configuration or set up the second network. You can also find it in Start.";
+   body.Text=uninstall?"Your gateway and network configuration are unchanged.":"Open DualNet to review an existing configuration or connect another Tailscale network. You can also find it in Start.";
    details.Text=uninstall?"Some files may be removed at the next restart.":"New gateways need Hyper-V or a prepared VirtualBox VM, plus Windows OpenSSH. Keep your primary account connected in Windows.";
    if(uninstall){
      using(var k=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run",true)){

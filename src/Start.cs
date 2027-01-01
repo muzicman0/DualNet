@@ -4,20 +4,30 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
 
-// One-click setup: creates the gateway VM, signs it in and picks the subnet to reach. Gateway.ps1 does the work.
+// One-click setup: creates the gateway VM, signs it in and picks the subnets to reach. Gateway.ps1 does the work.
 class Start {
  static readonly string progress=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),@"DualNetGateway\progress.txt");
  readonly Window w=Theme.Window("Start");
- readonly DispatcherTimer timer=new DispatcherTimer();
- readonly TextBlock heading,intro,step,error;readonly Button ok,other,manual;
- readonly ProgressBar bar;readonly ComboBox subnet;readonly TextBox router,primary;
- const string signIn="Your browser opens the Tailscale sign-in page. Use the account for your second network, not the one Windows uses. A private browser window helps if you're already signed in.";
+ readonly DispatcherTimer timer=new DispatcherTimer(),clock=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
+ readonly TextBlock heading,intro,step,error,elapsed,consent,routerLabel;readonly Button ok,other,manual;
+ readonly ProgressBar bar;readonly StackPanel subnets,stages;readonly Grid specs;readonly ToggleButton atHome;readonly TextBox router,primary;
+ const string signTitle="Sign in to the other network";
+ const string signIn="Your browser opens the Tailscale sign-in page. Use the account for the network you want to add, not the one Windows uses. A private browser window helps if you're already signed in.";
  Action next,second,tick;
  string gate="",address="",link="";
  bool running,opened,closed;
+ DateTime clockStart;
+ // Each subnet the other network offers, with its switch. The first one that is on becomes the main subnet.
+ readonly List<KeyValuePair<string,ToggleButton>> offered=new List<KeyValuePair<string,ToggleButton>>();
+ string main="";
+ // Where each part begins, in the percentages that Gateway.ps1 reports.
+ static readonly int[] starts={0,43,55,60,65};
+ static readonly string[] parts={"Download Debian","Prepare the disk","Create the virtual machine","Start it for the first time","Install Tailscale"};
  internal bool Manual;
 
  internal static bool Show(Window owner,out bool manual){
@@ -31,23 +41,69 @@ class Start {
   Func<string,object> f=w.FindName;
   heading=(TextBlock)f("heading");intro=(TextBlock)f("intro");step=(TextBlock)f("step");error=(TextBlock)f("error");
   ok=(Button)f("ok");other=(Button)f("other");manual=(Button)f("manual");bar=(ProgressBar)f("bar");
-  subnet=(ComboBox)f("subnet");router=(TextBox)f("router");primary=(TextBox)f("primary");
+  subnets=(StackPanel)f("subnets");stages=(StackPanel)f("stages");specs=(Grid)f("specRows");atHome=(ToggleButton)f("atHome");
+  elapsed=(TextBlock)f("elapsed");consent=(TextBlock)f("consent");routerLabel=(TextBlock)f("routerLabel");router=(TextBox)f("router");primary=(TextBox)f("primary");
   ok.Click+=delegate{if(next!=null)next();};other.Click+=delegate{if(second!=null)second();};
   manual.Click+=delegate{Manual=true;w.Close();};
-  subnet.SelectionChanged+=delegate{if(subnet.SelectedItem!=null)router.Text=First((string)subnet.SelectedItem);};
+  clock.Tick+=delegate{var t=DateTime.UtcNow-clockStart;elapsed.Text=(int)t.TotalMinutes+":"+t.Seconds.ToString("00");};
   timer.Tick+=delegate{if(tick!=null)tick();};
   // The Windows step can't be cancelled halfway, so the window stays until it ends.
   w.Closing+=delegate(object o,System.ComponentModel.CancelEventArgs e){if(running)e.Cancel=true;};
-  w.Closed+=delegate{closed=true;timer.Stop();};
+  w.Closed+=delegate{closed=true;timer.Stop();clock.Stop();};
  }
  static string First(string cidr){try{return Profile.Str(Profile.Range(cidr)[0]+1);}catch{return "";}}
  static void See(UIElement e,bool on){e.Visibility=on?Visibility.Visible:Visibility.Collapsed;}
  // Every page is the same window with different text. Empty button text hides the button.
  void Page(string title,string text,string button,Action go,string side,Action sideGo){
-  timer.Stop();tick=null;
-  heading.Text=title;intro.Text=text;ok.Content=button;next=go;other.Content=side;second=sideGo;
+  timer.Stop();tick=null;clock.Stop();elapsed.Text=consent.Text="";
+  heading.Text=title;intro.Text=text;ok.Content=button;AutomationProperties.SetName(ok,button);next=go;other.Content=side;second=sideGo;
   See(ok,button!="");See(other,side!="");See(manual,false);
-  See((UIElement)w.FindName("work"),false);See((UIElement)w.FindName("choose"),false);Fail("");
+  foreach(var part in new[]{"work","choose","specs","stages"})See((UIElement)w.FindName(part),false);
+  Fail("");
+ }
+ // Marks the button with the Windows shield and says what is about to happen.
+ void Asks(){
+  string button=(string)ok.Content;
+  var icon=new TextBlock{Text="\uEA18",FontSize=14,Margin=new Thickness(0,0,8,0)};icon.SetResourceReference(FrameworkElement.StyleProperty,"Icon");
+  var row=new StackPanel{Orientation=Orientation.Horizontal};row.Children.Add(icon);row.Children.Add(new TextBlock{Text=button});
+  ok.Content=row;consent.Text="Windows will ask for your permission when you choose "+button+".";
+ }
+ void Clock(){if(clock.IsEnabled)return;clockStart=DateTime.UtcNow;elapsed.Text="0:00";clock.Start();}
+ static TextBlock Line(string text,string style){var t=new TextBlock{Text=text,TextWrapping=TextWrapping.Wrap};if(style!="")t.SetResourceReference(FrameworkElement.StyleProperty,style);return t;}
+ static string Size(string bytes){double n;return double.TryParse(bytes,out n)&&n>0?(n/1073741824).ToString(n<10737418240?"0.0":"0")+" GB":"";}
+ void Specs(Dictionary<string,string> v){
+  string free=Size(Value(v,"free")),memory=Size(Value(v,"memory"));
+  string[,] rows={{"Memory","1 GB, reserved while it runs",memory==""?"":"This PC has "+memory},{"Disk space","12 GB during setup, then about 2 GB",free==""?"":free+" free"},
+   {"Processor","1 virtual processor",""},{"Download","About 250 MB",""},{"Startup","Runs in the background and starts with Windows",""}};
+  specs.Children.Clear();specs.RowDefinitions.Clear();
+  for(int i=0;i<rows.GetLength(0);i++){
+   specs.RowDefinitions.Add(new RowDefinition());
+   for(int c=0;c<3;c++){
+    var cell=Line(rows[i,c],c==1?"":"Muted");cell.FontSize=13;cell.Margin=new Thickness(c==2?12:0,3,0,3);
+    Grid.SetRow(cell,i);Grid.SetColumn(cell,c);if(c==1&&rows[i,2]=="")Grid.SetColumnSpan(cell,2);specs.Children.Add(cell);
+   }
+  }
+  See((UIElement)w.FindName("specs"),true);
+ }
+ static string Value(Dictionary<string,string> v,string key){string s;return v.TryGetValue(key,out s)?s:"";}
+ // Below these limits setup would fail partway, so it says so first.
+ static string Short(Dictionary<string,string> v){
+  double free,unused;
+  if(double.TryParse(Value(v,"free"),out free)&&free<12*1073741824.0)return "Setup needs 12 GB of free space on the Windows drive. Free up some space, then try again.";
+  if(double.TryParse(Value(v,"unused"),out unused)&&unused<1.5*1073741824)return "This PC has only "+Size(Value(v,"unused"))+" of memory available right now, and the virtual machine needs 1 GB. Close some apps, then try again.";
+  return "";
+ }
+ void Stage(int percent){
+  int now=starts.Count(s=>s<=percent)-1;
+  stages.Children.Clear();
+  for(int i=0;i<parts.Length;i++){
+   bool done=i<now||percent>=100;
+   var icon=Line(done?"\uE73E":i==now?"\uE76C":"","Icon");icon.FontSize=12;icon.Width=16;icon.Margin=new Thickness(0,0,10,0);icon.SetResourceReference(TextBlock.ForegroundProperty,done?"Ok":"Accent");
+   var text=Line(parts[i],"");if(i==now&&!done)text.FontWeight=FontWeights.SemiBold;else text.SetResourceReference(TextBlock.ForegroundProperty,"Text2");
+   AutomationProperties.SetName(text,parts[i]+(done?", done":i==now?", in progress":", not started"));
+   var row=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,3,0,3)};row.Children.Add(icon);row.Children.Add(text);stages.Children.Add(row);
+  }
+  See(stages,true);
  }
  void Fail(string s){error.Text=s;See(error,s!="");}
  void Busy(string text,bool known){
@@ -58,7 +114,7 @@ class Start {
   Script.Run("Gateway.ps1",arguments+(gate==""?"":" -Gate "+gate),false,0,delegate(bool success,string output){
    if(closed)return;
    if(!success){bad(output==""?"Setup stopped unexpectedly. Try again.":output);return;}
-   var values=new Dictionary<string,string>{{"state",""},{"gate",""},{"url",""},{"tailnet",""},{"address",""},{"subnets",""}};
+   var values=new Dictionary<string,string>{{"state",""},{"gate",""},{"url",""},{"tailnet",""},{"address",""},{"subnets",""},{"free",""},{"memory",""},{"unused",""}};
    foreach(string line in output.Split('\n')){int at=line.IndexOf('=');if(at>0)values[line.Substring(0,at)]=line.Substring(at+1).Trim();}
    good(values);
   });
@@ -72,10 +128,13 @@ class Start {
   const string title="Set up DualNet";gate=v["gate"];
   switch(v["state"]){
    case "ready":
-    Page(title,"DualNet connects to your second Tailscale network through a small Linux virtual machine. It downloads and creates that for you, which usually takes a few minutes. Then you sign in to the second network.\n\nYour main network stays signed in on Windows. Windows asks for your approval once to create the gateway and once to add the routes.","Set up",Create,"",null);break;
+    Page(title,"DualNet connects this PC to another Tailscale network while your main one stays signed in on Windows. It uses a small Linux virtual machine, which it downloads and creates for you. That usually takes a few minutes. Then you sign in to the other network and choose its subnets.","Set up",Create,"",null);
+    Specs(v);string small=Short(v);
+    if(small==""){Asks();break;}
+    ok.Content="Try again";AutomationProperties.SetName(ok,"Try again");next=Check;Fail(small);break;
    case "created":SignIn();return;
    case "no-hyperv":
-    Page(title,"DualNet needs Hyper-V, a part of Windows that is turned off on this PC. Turning it on requires a restart.","Turn on Hyper-V",HyperV,"",null);break;
+    Page(title,"DualNet needs Hyper-V, a part of Windows that is turned off on this PC. Turning it on requires a restart. After that, DualNet creates a small virtual machine.","Turn on Hyper-V",HyperV,"",null);Specs(v);Asks();break;
    case "no-virtualization":
     Page(title,"Virtualization is turned off in this PC's firmware. Turn on Intel VT-x or AMD-V in the BIOS or UEFI settings, then try again.","Try again",Check,"",null);break;
    case "home-edition":
@@ -88,27 +147,33 @@ class Start {
   See(manual,true);
  }
  void HyperV(){
-  Page("Turning on Hyper-V","This can take a few minutes.","",null,"",null);Busy("Approve the Windows prompt to continue.",false);running=true;
+  Page("Turning on Hyper-V","This can take a few minutes.","",null,"",null);Busy("Approve the Windows prompt to continue.",false);running=true;Follow(false);
   Run("EnableHyperV",delegate{running=false;Page("Restart Windows","Hyper-V is on. Restart Windows, then open DualNet again to continue.","Close",w.Close,"",null);},
    delegate(string e){running=false;Checked(State("no-hyperv"));Fail(e);});
  }
  Dictionary<string,string> State(string s){return new Dictionary<string,string>{{"state",s},{"gate",gate}};}
  void Create(){
-  Page("Creating the gateway","You can keep using your PC. Leave this window open.","",null,"",null);Busy("Approve the Windows prompt to continue.",true);running=true;
-  DateTime begun=DateTime.UtcNow;
-  Every(0.5,delegate{
-   try{if(File.GetLastWriteTimeUtc(progress)>=begun)Progress(File.ReadAllText(progress));}catch(IOException){}catch(UnauthorizedAccessException){}
-  });
+  Page("Creating the gateway","This usually takes a few minutes. You can keep using your PC, but leave this window open.","",null,"",null);Busy("Approve the Windows prompt to continue.",true);running=true;Stage(0);Follow(true);
   Run("Create",delegate{running=false;SignIn();},delegate(string e){running=false;Checked(State("ready"));Fail(e);});
  }
- internal void Progress(string line){
+ // Shows what the elevated step reports. The first report means that Windows got its approval.
+ void Follow(bool staged){
+  DateTime begun=DateTime.UtcNow;
+  Every(0.5,delegate{
+   try{if(File.GetLastWriteTimeUtc(progress)>=begun)Progress(File.ReadAllText(progress),staged);}catch(IOException){}catch(UnauthorizedAccessException){}
+  });
+ }
+ internal void Progress(string line,bool staged){
   int at=line.IndexOf('|'),percent;
-  if(at>0&&int.TryParse(line.Substring(0,at),out percent)){bar.Value=percent;step.Text=line.Substring(at+1);}
+  if(at<=0||!int.TryParse(line.Substring(0,at),out percent))return;
+  Clock();bar.Value=percent;
+  string text=line.Substring(at+1);if(text!=step.Text)step.Text=text;
+  if(staged)Stage(percent);
  }
 
  void SignIn(){
-  Page("Sign in to your second network",signIn,"Open sign-in page",Browse,"",null);
-  Busy("Preparing the sign-in page\u2026",false);ok.IsEnabled=false;link="";opened=false;
+  Page(signTitle,signIn,"Open sign-in page",Browse,"",null);
+  Busy("Preparing the sign-in page\u2026",false);Clock();ok.IsEnabled=false;link="";opened=false;
   Login(false);
  }
  void Login(bool change){
@@ -116,7 +181,7 @@ class Start {
    Link(v["url"]);Watch();if(!opened&&link!="")Browse();
   },Retry);
  }
- void Retry(string e){Page("Sign in to your second network",signIn,"Try again",SignIn,"",null);ok.IsEnabled=true;Fail(e);}
+ void Retry(string e){Page(signTitle,signIn,"Try again",SignIn,"",null);ok.IsEnabled=true;Fail(e);}
  void Link(string url){if(url!="")link=url;ok.IsEnabled=link!="";}
  void Browse(){
   Uri u;
@@ -133,13 +198,13 @@ class Start {
  }
  internal void Polled(Dictionary<string,string> v){
   if(v["state"]=="Running"&&v["subnets"]!=""){Choose(v);return;}
-  string title="Sign in to your second network",text=signIn,wait="Waiting for you to sign in\u2026";
+  string title=signTitle,text=signIn,wait="Waiting for you to sign in\u2026";
   Action go=Browse,side=null;string button="Open sign-in page",extra="";
   if(v["state"]=="NeedsMachineAuth"){
    title="Approve the gateway";text="This network asks an admin to approve new devices. Approve the gateway on the Machines page of the Tailscale admin console.";wait="Waiting for approval\u2026";
    button="Open admin console";go=Console;
   }else if(v["state"]=="Same"){
-   title="That's your main network";text="The gateway signed in to "+v["tailnet"]+", which Windows already uses. Sign in again with the account for your second network.";wait="";
+   title="That's your main network";text="The gateway signed in to "+v["tailnet"]+", which Windows already uses. Sign in again with the account for the network you want to add.";wait="";
    button="Use another account";go=Another;
   }else if(v["state"]=="Running"){
    title="Share a subnet";text="Signed in to "+v["tailnet"]+", but that network doesn't offer a subnet to this gateway yet. In the Tailscale admin console, open the device that shares it and approve its subnet route.";wait="Waiting for a subnet\u2026";
@@ -154,33 +219,63 @@ class Start {
  }
  void Console(){try{Process.Start(new ProcessStartInfo("https://login.tailscale.com/admin/machines"){UseShellExecute=true});}catch(Exception e){Fail(e.Message);}}
  void Another(){
-  Page("Sign in to your second network","Sign in with the account for your second network. A private browser window helps if your browser keeps picking the other account.","Open sign-in page",Browse,"",null);
-  Busy("Preparing the sign-in page\u2026",false);ok.IsEnabled=false;link="";opened=false;Login(true);
+  Page(signTitle,"Sign in with the account for the network you want to add. A private browser window helps if your browser keeps picking the other account.","Open sign-in page",Browse,"",null);
+  Busy("Preparing the sign-in page\u2026",false);Clock();ok.IsEnabled=false;link="";opened=false;Login(true);
  }
 
  void Choose(Dictionary<string,string> v){
   address=v["address"];
-  Page("Choose a subnet","Signed in to "+v["tailnet"]+". Pick the subnet you want to reach through it. You can add more subnets and single devices later.","Finish",Finish,"",null);
+  Page("Choose subnets","Signed in to "+v["tailnet"]+". Turn on the subnets you want to reach through it. You can change them and add single devices later.","Finish",Finish,"",null);Asks();
   ok.IsEnabled=true;
-  subnet.ItemsSource=v["subnets"].Split(',');subnet.SelectedIndex=0;
   if(primary.Text=="")primary.Text=Profile.Discover();
+  offered.Clear();subnets.Children.Clear();main="";
+  ToggleButton likely=null;
+  foreach(string cidr in v["subnets"].Split(',')){
+   string path;
+   try{Profile.Range(cidr);path=Networks.Route(cidr);}catch{continue;} // Not a private subnet DualNet can use.
+   string note=path=="Local path"?"This PC is on this network now":path=="Other path"?"Windows already has another route to it":"";
+   var box=new ToggleButton();box.SetResourceReference(FrameworkElement.StyleProperty,"Switch");AutomationProperties.SetName(box,cidr);box.Click+=delegate{Main();};
+   var text=new StackPanel{VerticalAlignment=VerticalAlignment.Center};text.Children.Add(Line(cidr,""));text.Children.Add(Line(note,"Muted"));
+   var row=new DockPanel{MinHeight=36,Margin=new Thickness(0,1,0,1)};DockPanel.SetDock(box,Dock.Right);row.Children.Add(box);row.Children.Add(text);
+   subnets.Children.Add(row);offered.Add(new KeyValuePair<string,ToggleButton>(cidr,box));
+   if(likely==null&&note==""&&!Crosses(cidr,Listed()))likely=box;
+  }
+  if(likely==null&&offered.Count>0)likely=offered[0].Value;
+  if(likely!=null)likely.IsChecked=true;else Fail("This network offers no private subnet that DualNet can use.");
+  Main();
   See((UIElement)w.FindName("choose"),true);
  }
+ List<string> Chosen(){return offered.Where(o=>o.Value.IsChecked==true).Select(o=>o.Key).ToList();}
+ string[] Listed(){return primary.Text.Split(new[]{',',' ',';','\r','\n'},StringSplitOptions.RemoveEmptyEntries);}
+ static bool Crosses(string cidr,IEnumerable<string> others){
+  try{var r=Profile.Range(cidr);return others.Select(Profile.Range).Any(q=>q[0]<=r[1]&&r[0]<=q[1]);}catch{return false;}
+ }
+ void Main(){
+  string now=Chosen().FirstOrDefault()??"";
+  ok.IsEnabled=now!="";
+  if(now==main)return;
+  main=now;router.Text=First(now);routerLabel.Text=now==""?"Router":"Router on "+now;
+ }
  void Finish(){
-  string cidr=(string)subnet.SelectedItem;
+  var chosen=Chosen();
   try{
    Fail("");
-   Profile.Set(cidr,router.Text.Trim(),gate,address,"",primary.Text.Replace('\r',' ').Replace('\n',' '));
+   if(chosen.Count>33)throw new Exception("Choose up to 33 subnets.");
+   for(int i=0;i<chosen.Count;i++){
+    string clash=chosen.Take(i).Concat(Listed()).FirstOrDefault(c=>Crosses(chosen[i],new[]{c}));
+    if(clash!=null)throw new Exception(chosen[i]+" overlaps "+clash+(chosen.Contains(clash)?". Turn one of them off.":" on your main network. Turn it off to continue."));
+   }
+   Profile.Set(chosen[0],router.Text.Trim(),gate,address,"",string.Join(",",Listed()));
    Profile.Save();
   }catch(Exception e){Fail(e.Message);return;}
   var form=(UIElement)w.FindName("choose");
-  form.IsEnabled=ok.IsEnabled=false;running=true;Busy("Approve the Windows prompt to add the routes.",false);
-  Run("Choose -Subnet "+cidr,delegate{
+  form.IsEnabled=ok.IsEnabled=false;running=true;Busy("Approve the Windows prompt to add the routes.",true);Follow(false);
+  Run("Choose -Subnet "+chosen[0]+(chosen.Count>1?" -Extra "+string.Join(",",chosen.Skip(1)):"")+(atHome.IsChecked==true?" -AtHome":""),delegate{
    running=false;
    if(Profile.Load()&&Profile.Ready)w.DialogResult=true;else Stop("Setup isn't finished. Try again.");
   },Stop);
  }
  void Stop(string e){
-  running=false;((UIElement)w.FindName("choose")).IsEnabled=ok.IsEnabled=true;See((UIElement)w.FindName("work"),false);Fail(e);
+  running=false;timer.Stop();clock.Stop();elapsed.Text="";((UIElement)w.FindName("choose")).IsEnabled=ok.IsEnabled=true;See((UIElement)w.FindName("work"),false);Fail(e);
  }
 }

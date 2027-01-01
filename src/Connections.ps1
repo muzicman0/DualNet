@@ -190,7 +190,7 @@ function SignIn {
  $link=(& "$PSScriptRoot\Gateway.ps1" Login -Gate $gw -Name Secondary) -join ''
  if($link -notmatch '^url=(https://login\.tailscale\.com/[\w/?=&.%-]+)$'){throw 'The gateway could not open a sign-in page. Try again in a minute.'}
  Start-Process $Matches[1]
- throw 'Sign in to your second network in the browser, then switch it on again.'
+ throw 'Sign in to that network in the browser, then switch it on again.'
 }
 function SetConnection($Mode){
  $secondary=$Mode.StartsWith('Secondary')
