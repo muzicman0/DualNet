@@ -57,6 +57,7 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\ConnectionTests.
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\SetupTests.ps1
 python GatewayTests.py
 python TailnetTests.py
+python MacTests.py
 (Start-Process .\Setup.exe -ArgumentList /verify -Wait -PassThru).ExitCode
 ~~~
 
